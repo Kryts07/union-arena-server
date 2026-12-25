@@ -16,7 +16,7 @@ public final class RoomServer {
         final List<String> tokens=new ArrayList<>(),events=new ArrayList<>();
         final List<Integer> decks=new ArrayList<>();
         final List<String> names=new ArrayList<>(),avatars=new ArrayList<>();
-        boolean listed;
+        boolean listed;int rules;
         final int seed=random.nextInt(Integer.MAX_VALUE);
         long updated=System.currentTimeMillis();
     }
@@ -63,11 +63,11 @@ public final class RoomServer {
         StringJoiner j=new StringJoiner(",","[","]");
         for(int i=0;i<r.names.size();i++)j.add(profile(r,i));return j.toString();
     }
-    static String listRooms(long now) {
-        StringJoiner j=new StringJoiner(",","{\"rooms\":[","]}");
+    static String listRooms(long now,int rules) {
+        StringJoiner j=new StringJoiner(",","{\"rules\":701,\"rooms\":[","]}");
         for(var e:rooms.entrySet()) {
             Room r=e.getValue();
-            if(r.listed && r.tokens.size()==1 && now-r.updated<600000)
+            if(r.rules==rules && r.listed && r.tokens.size()==1 && now-r.updated<600000)
                 j.add("{\"code\":"+quote(e.getKey())+",\"deck\":"+r.decks.get(0)+",\"host\":"+profile(r,0)+"}");
         }
         return j.toString();
@@ -76,19 +76,19 @@ public final class RoomServer {
     static synchronized String request(String path,Map<String,String> d) {
         long now=System.currentTimeMillis();
         rooms.values().removeIf(r->now-r.updated>7200000);
-        if(path.equals("/list"))return listRooms(now);
+        if(path.equals("/list"))return listRooms(now,Integer.parseInt(d.getOrDefault("rules","0")));
         if(path.equals("/create")) {
             int deck=Integer.parseInt(d.getOrDefault("deck","-1"));
             if(deck<0 || deck>1 || rooms.size()>=500)return error("Deck invalido ou salas ocupadas");
             String code;do{code=code();}while(rooms.containsKey(code));
-            Room r=new Room();String token=token();r.tokens.add(token);r.decks.add(deck);r.names.add(name(d));r.avatars.add(avatar(d));r.listed="1".equals(d.get("listed"));rooms.put(code,r);
+            Room r=new Room();String token=token();r.tokens.add(token);r.decks.add(deck);r.names.add(name(d));r.avatars.add(avatar(d));r.listed="1".equals(d.get("listed"));r.rules=Integer.parseInt(d.getOrDefault("rules","0"));rooms.put(code,r);
             return "{\"code\":\""+code+"\",\"token\":\""+token+"\",\"seat\":0}";
         }
         String code=d.getOrDefault("code","").toUpperCase(Locale.ROOT);
         Room r=rooms.get(code);if(r==null)return error("Sala nao encontrada");
         if(path.equals("/join")) {
             int deck=Integer.parseInt(d.getOrDefault("deck","-1"));
-            if(deck<0 || deck>1 || r.tokens.size()!=1)return error("Sala cheia ou deck invalido");
+            if(r.rules!=Integer.parseInt(d.getOrDefault("rules","0")) || deck<0 || deck>1 || r.tokens.size()!=1)return error("Sala cheia ou deck invalido");
             String token=token();r.tokens.add(token);r.decks.add(deck);r.names.add(name(d));r.avatars.add(avatar(d));r.updated=now;
             return "{\"code\":\""+code+"\",\"token\":\""+token+"\",\"seat\":1}";
         }
