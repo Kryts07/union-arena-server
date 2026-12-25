@@ -15,6 +15,8 @@ public final class RoomServer {
     static final class Room {
         final List<String> tokens=new ArrayList<>(),events=new ArrayList<>();
         final List<Integer> decks=new ArrayList<>();
+        final List<String> names=new ArrayList<>(),avatars=new ArrayList<>();
+        boolean listed;
         final int seed=random.nextInt(Integer.MAX_VALUE);
         long updated=System.currentTimeMillis();
     }
@@ -35,15 +37,51 @@ public final class RoomServer {
         }
         return m;
     }
+    static String quote(String s) {
+        StringBuilder b=new StringBuilder("\"");
+        for(char c:s.toCharArray()) {
+            if(c=='"' || c=='\\')b.append('\\').append(c);
+            else if(c<32)b.append(String.format("\\u%04x",(int)c));
+            else b.append(c);
+        }
+        return b.append('"').toString();
+    }
+    static String name(Map<String,String> d) {
+        String n=d.getOrDefault("name","Jogador").trim().replaceAll("[\\p{Cntrl}]","");
+        return n.isEmpty()?"Jogador":n.substring(0,Math.min(24,n.length()));
+    }
+    static String avatar(Map<String,String> d) {
+        String a=d.getOrDefault("avatar","");
+        if(a.length()>24000)return "";
+        try {if(!a.isEmpty())Base64.getDecoder().decode(a);return a;}
+        catch(IllegalArgumentException e){return "";}
+    }
+    static String profile(Room r,int i) {
+        return "{\"name\":"+quote(r.names.get(i))+",\"avatar\":"+quote(r.avatars.get(i))+"}";
+    }
+    static String profiles(Room r) {
+        StringJoiner j=new StringJoiner(",","[","]");
+        for(int i=0;i<r.names.size();i++)j.add(profile(r,i));return j.toString();
+    }
+    static String listRooms(long now) {
+        StringJoiner j=new StringJoiner(",","{\"rooms\":[","]}");
+        for(var e:rooms.entrySet()) {
+            Room r=e.getValue();
+            if(r.listed && r.tokens.size()==1 && now-r.updated<600000)
+                j.add("{\"code\":"+quote(e.getKey())+",\"deck\":"+r.decks.get(0)+",\"host\":"+profile(r,0)+"}");
+        }
+        return j.toString();
+    }
     static String error(String s){return "{\"error\":\""+s+"\"}";}
     static synchronized String request(String path,Map<String,String> d) {
         long now=System.currentTimeMillis();
         rooms.values().removeIf(r->now-r.updated>7200000);
+        if(path.equals("/list"))return listRooms(now);
         if(path.equals("/create")) {
             int deck=Integer.parseInt(d.getOrDefault("deck","-1"));
             if(deck<0 || deck>1 || rooms.size()>=500)return error("Deck invalido ou salas ocupadas");
             String code;do{code=code();}while(rooms.containsKey(code));
-            Room r=new Room();String token=token();r.tokens.add(token);r.decks.add(deck);rooms.put(code,r);
+            Room r=new Room();String token=token();r.tokens.add(token);r.decks.add(deck);r.names.add(name(d));r.avatars.add(avatar(d));r.listed="1".equals(d.get("listed"));rooms.put(code,r);
             return "{\"code\":\""+code+"\",\"token\":\""+token+"\",\"seat\":0}";
         }
         String code=d.getOrDefault("code","").toUpperCase(Locale.ROOT);
@@ -51,16 +89,17 @@ public final class RoomServer {
         if(path.equals("/join")) {
             int deck=Integer.parseInt(d.getOrDefault("deck","-1"));
             if(deck<0 || deck>1 || r.tokens.size()!=1)return error("Sala cheia ou deck invalido");
-            String token=token();r.tokens.add(token);r.decks.add(deck);r.updated=now;
+            String token=token();r.tokens.add(token);r.decks.add(deck);r.names.add(name(d));r.avatars.add(avatar(d));r.updated=now;
             return "{\"code\":\""+code+"\",\"token\":\""+token+"\",\"seat\":1}";
         }
         int seat=r.tokens.indexOf(d.get("token"));if(seat<0)return error("Sessao invalida");
+        if(path.equals("/leave") && r.tokens.size()==1){rooms.remove(code);return "{\"ok\":true}";}
         r.updated=now;
         int after=Integer.parseInt(d.getOrDefault("after","0"));
         if(after<0 || after>r.events.size())return error("Sequencia invalida");
         if(path.equals("/poll"))
             return "{\"ready\":"+(r.decks.size()==2)+",\"decks\":"+r.decks+",\"seed\":"+r.seed+
-                ",\"events\":["+String.join(",",r.events.subList(after,r.events.size()))+"]}";
+                ("1".equals(d.get("profiles"))?",\"profiles\":"+profiles(r):"")+",\"events\":["+String.join(",",r.events.subList(after,r.events.size()))+"]}";
         if(path.equals("/event")) {
             String action=d.getOrDefault("action","");
             if(r.decks.size()!=2 || after!=r.events.size() || !actions.contains(action) || r.events.size()>=10000)
@@ -79,11 +118,19 @@ public final class RoomServer {
         int port=Integer.parseInt(System.getenv().getOrDefault("PORT","8080"));
         HttpServer server=HttpServer.create(new InetSocketAddress(port),0);
         server.createContext("/",exchange->{
+            if(exchange.getRequestMethod().equals("GET") && exchange.getRequestURI().getPath().equals("/")) {
+                byte[] page="Union Arena Sandbox - servidor online".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type","text/plain; charset=utf-8");
+                exchange.sendResponseHeaders(200,page.length);
+                try(OutputStream out=exchange.getResponseBody()){out.write(page);}
+                finally{exchange.close();}
+                return;
+            }
             String response;int status=200;
             try {
                 if(!exchange.getRequestMethod().equals("POST"))throw new IllegalArgumentException();
-                byte[] body=exchange.getRequestBody().readNBytes(4097);
-                if(body.length>4096)throw new IllegalArgumentException();
+                byte[] body=exchange.getRequestBody().readNBytes(32769);
+                if(body.length>32768)throw new IllegalArgumentException();
                 response=request(exchange.getRequestURI().getPath(),form(new String(body,StandardCharsets.UTF_8)));
                 if(response.contains("\"error\""))status=409;
             } catch(Exception e){status=400;response=error("Pedido invalido");}
