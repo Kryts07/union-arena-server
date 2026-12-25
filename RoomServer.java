@@ -11,12 +11,12 @@ public final class RoomServer {
     static final Map<String,Room> rooms=new HashMap<>();
     static final SecureRandom random=new SecureRandom();
     static final String alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    static final Set<String> actions=Set.of("PICK","DRAW","ADV","PLAY","MOVE","EFFECT","RAID","ATTACK");
+    static final Set<String> actions=Set.of("PICK","DRAW","ADV","PLAY","MOVE","EFFECT","RAID","ATTACK","SURRENDER");
     static final class Room {
         final List<String> tokens=new ArrayList<>(),events=new ArrayList<>();
         final List<Integer> decks=new ArrayList<>();
         final List<String> names=new ArrayList<>(),avatars=new ArrayList<>();
-        boolean listed;int rules;
+        boolean listed,ended;int rules;
         final int seed=random.nextInt(Integer.MAX_VALUE);
         long updated=System.currentTimeMillis();
     }
@@ -64,7 +64,7 @@ public final class RoomServer {
         for(int i=0;i<r.names.size();i++)j.add(profile(r,i));return j.toString();
     }
     static String listRooms(long now,int rules) {
-        StringJoiner j=new StringJoiner(",","{\"rules\":701,\"rooms\":[","]}");
+        StringJoiner j=new StringJoiner(",","{\"rules\":702,\"rooms\":[","]}");
         for(var e:rooms.entrySet()) {
             Room r=e.getValue();
             if(r.rules==rules && r.listed && r.tokens.size()==1 && now-r.updated<600000)
@@ -102,13 +102,14 @@ public final class RoomServer {
                 ("1".equals(d.get("profiles"))?",\"profiles\":"+profiles(r):"")+",\"events\":["+String.join(",",r.events.subList(after,r.events.size()))+"]}";
         if(path.equals("/event")) {
             String action=d.getOrDefault("action","");
-            if(r.decks.size()!=2 || after!=r.events.size() || !actions.contains(action) || r.events.size()>=10000)
+            if(r.ended || r.decks.size()!=2 || after!=r.events.size() || !actions.contains(action) || r.events.size()>=10000)
                 return error("A partida mudou. Atualize a mesa");
             String raw=d.getOrDefault("args","");
             String[] parts=raw.isEmpty()?new String[0]:raw.split(",",-1);
             if(parts.length>4)return error("Acao invalida");
             List<Integer> args=new ArrayList<>();
             for(String part:parts){int n=Integer.parseInt(part);if(n< -1 || n>200)return error("Acao invalida");args.add(n);}
+            if(action.equals("SURRENDER")){if(!args.isEmpty())return error("Acao invalida");r.ended=true;}
             r.events.add("{\"seat\":"+seat+",\"action\":\""+action+"\",\"args\":"+args+"}");
             return "{\"ok\":true}";
         }
