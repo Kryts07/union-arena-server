@@ -1,0 +1,99 @@
+import com.sun.net.httpserver.*;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import java.security.SecureRandom;
+
+/** Room relay for the Android game. Rooms live in memory for up to two idle hours. */
+public final class RoomServer {
+    static final Map<String,Room> rooms=new HashMap<>();
+    static final SecureRandom random=new SecureRandom();
+    static final String alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    static final Set<String> actions=Set.of("PICK","DRAW","ADV","PLAY","MOVE","EFFECT","RAID","ATTACK");
+    static final class Room {
+        final List<String> tokens=new ArrayList<>(),events=new ArrayList<>();
+        final List<Integer> decks=new ArrayList<>();
+        final int seed=random.nextInt(Integer.MAX_VALUE);
+        long updated=System.currentTimeMillis();
+    }
+    static String code() {
+        StringBuilder s=new StringBuilder();
+        for(int i=0;i<6;i++)s.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        return s.toString();
+    }
+    static String token() {
+        byte[] b=new byte[24];random.nextBytes(b);return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+    }
+    static Map<String,String> form(String body) throws Exception {
+        Map<String,String> m=new HashMap<>();
+        for(String pair:body.split("&")) {
+            String[] kv=pair.split("=",2);
+            if(kv.length==2)m.put(URLDecoder.decode(kv[0],StandardCharsets.UTF_8),
+                URLDecoder.decode(kv[1],StandardCharsets.UTF_8));
+        }
+        return m;
+    }
+    static String error(String s){return "{\"error\":\""+s+"\"}";}
+    static synchronized String request(String path,Map<String,String> d) {
+        long now=System.currentTimeMillis();
+        rooms.values().removeIf(r->now-r.updated>7200000);
+        if(path.equals("/create")) {
+            int deck=Integer.parseInt(d.getOrDefault("deck","-1"));
+            if(deck<0 || deck>1 || rooms.size()>=500)return error("Deck invalido ou salas ocupadas");
+            String code;do{code=code();}while(rooms.containsKey(code));
+            Room r=new Room();String token=token();r.tokens.add(token);r.decks.add(deck);rooms.put(code,r);
+            return "{\"code\":\""+code+"\",\"token\":\""+token+"\",\"seat\":0}";
+        }
+        String code=d.getOrDefault("code","").toUpperCase(Locale.ROOT);
+        Room r=rooms.get(code);if(r==null)return error("Sala nao encontrada");
+        if(path.equals("/join")) {
+            int deck=Integer.parseInt(d.getOrDefault("deck","-1"));
+            if(deck<0 || deck>1 || r.tokens.size()!=1)return error("Sala cheia ou deck invalido");
+            String token=token();r.tokens.add(token);r.decks.add(deck);r.updated=now;
+            return "{\"code\":\""+code+"\",\"token\":\""+token+"\",\"seat\":1}";
+        }
+        int seat=r.tokens.indexOf(d.get("token"));if(seat<0)return error("Sessao invalida");
+        r.updated=now;
+        int after=Integer.parseInt(d.getOrDefault("after","0"));
+        if(after<0 || after>r.events.size())return error("Sequencia invalida");
+        if(path.equals("/poll"))
+            return "{\"ready\":"+(r.decks.size()==2)+",\"decks\":"+r.decks+",\"seed\":"+r.seed+
+                ",\"events\":["+String.join(",",r.events.subList(after,r.events.size()))+"]}";
+        if(path.equals("/event")) {
+            String action=d.getOrDefault("action","");
+            if(r.decks.size()!=2 || after!=r.events.size() || !actions.contains(action) || r.events.size()>=10000)
+                return error("A partida mudou. Atualize a mesa");
+            String raw=d.getOrDefault("args","");
+            String[] parts=raw.isEmpty()?new String[0]:raw.split(",",-1);
+            if(parts.length>4)return error("Acao invalida");
+            List<Integer> args=new ArrayList<>();
+            for(String part:parts){int n=Integer.parseInt(part);if(n< -1 || n>200)return error("Acao invalida");args.add(n);}
+            r.events.add("{\"seat\":"+seat+",\"action\":\""+action+"\",\"args\":"+args+"}");
+            return "{\"ok\":true}";
+        }
+        return error("Rota desconhecida");
+    }
+    public static void main(String[] args)throws Exception {
+        int port=Integer.parseInt(System.getenv().getOrDefault("PORT","8080"));
+        HttpServer server=HttpServer.create(new InetSocketAddress(port),0);
+        server.createContext("/",exchange->{
+            String response;int status=200;
+            try {
+                if(!exchange.getRequestMethod().equals("POST"))throw new IllegalArgumentException();
+                byte[] body=exchange.getRequestBody().readNBytes(4097);
+                if(body.length>4096)throw new IllegalArgumentException();
+                response=request(exchange.getRequestURI().getPath(),form(new String(body,StandardCharsets.UTF_8)));
+                if(response.contains("\"error\""))status=409;
+            } catch(Exception e){status=400;response=error("Pedido invalido");}
+            byte[] bytes=response.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type","application/json; charset=utf-8");
+            exchange.sendResponseHeaders(status,bytes.length);
+            try(OutputStream out=exchange.getResponseBody()){out.write(bytes);}
+            finally{exchange.close();}
+        });
+        server.setExecutor(Executors.newCachedThreadPool());server.start();
+        System.out.println("Union Arena rooms: "+port);
+    }
+}
