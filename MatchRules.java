@@ -81,6 +81,10 @@ public final class MatchRules {
             if(c.extraGen)n++;
         }return n;}
         public int ap(){int n=0;for(Card c:in(Zone.AP)) if(!c.rest)n++;return n;}
+        private static void resetZoneState(Card c){
+            c.rest=false;c.bonus=0;c.extraGen=false;c.used=false;c.impact=false;c.noHighBlock=false;
+            c.doubleUsed=false;c.doubleReactivated=false;c.attacksLeft=0;c.moved=false;c.conditional=false;
+        }
         public void move(Card c,Zone z) {
             if(c.tet() && c.zone==Zone.FRONT && z!=Zone.FRONT && game!=null && !game.blank.tetExit)return;
             if(c.original<0)c.original=owner;if(c.offer && z!=Zone.HAND && !line(z))c.offer=false;
@@ -97,23 +101,32 @@ public final class MatchRules {
                     (x.zone==Zone.FRONT || x.zone==Zone.ENERGY))x.conditional=true;
             }
             boolean sidelined=(c.zone==Zone.FRONT || c.zone==Zone.ENERGY) && z==Zone.SIDELINE;
-            if((c.zone==Zone.FRONT || c.zone==Zone.ENERGY) && z!=Zone.FRONT && z!=Zone.ENERGY) {
+            List<Card> bases=Collections.emptyList();
+            if(fieldBefore&&!fieldAfter){
                 if(game!=null)game.blank.depart(c);
-                for(Card under:c.under) {under.zone=Zone.SIDELINE;under.slot=-1;
-                    Player target=under.original>=0 && game!=null?game.p[under.original]:this;
-                    under.controller=target;target.cards.add(under);}
-                c.under.clear();
+                if(!c.under.isEmpty()){
+                    // Desmonte a pilha inteira antes de anunciar qualquer movimento.
+                    bases=new ArrayList<>(c.under);c.under.clear();
+                    for(Card base:bases){
+                        Player target=base.original>=0&&game!=null?game.p[base.original]:this;
+                        if(game!=null)game.blank.depart(base);
+                        resetZoneState(base);
+                        base.zone=Zone.SIDELINE;base.slot=-1;base.controller=target;
+                        target.cards.add(base);
+                    }
+                }
             }
             int nextSlot=line(z)?(previous==z?priorSlot:freeSlot(z,c)):-1;
             c.zone=z;c.slot=nextSlot;
             if(!(fieldBefore && fieldAfter)) {
-                c.rest=false;c.bonus=0;c.extraGen=false;c.used=false;c.impact=false;c.noHighBlock=false;
-                c.doubleUsed=false;c.doubleReactivated=false;c.attacksLeft=0;c.moved=false;c.conditional=false;
+                resetZoneState(c);
                 if(fieldAfter && c.id.equals("official_bleach_054") && handSidelined && ownTurn)c.conditional=true;
             }
             if(z==Zone.SIDELINE && c.original!=owner && game!=null){
                 c.controller=game.p[c.original];c.controller.cards.add(c);
             }else cards.add(c);
+            // A base não é outro personagem derrotado. Só a carta de cima dispara When Sidelined.
+            for(Card base:bases)base.controller.moves.moved(base.controller.owner,base,previous,Zone.SIDELINE,priorSlot,-1);
             if(previous!=z)moves.moved(owner,c,previous,z,priorSlot,nextSlot);
             if(sidelined)this.sidelined.accept(c);
         }
@@ -229,7 +242,7 @@ public final class MatchRules {
         if(c.id.equals("official_bleach_083") && a.in(Zone.FRONT).isEmpty() && a.in(Zone.ENERGY).isEmpty())required=0;
         if(phase!=Phase.MAIN||!a.cards.contains(c)||c.zone!=Zone.HAND||!blank.allowed(turn,c,z))return false;
         if(blank.free(turn,c))return Player.line(z);
-        if(c.raid() && !c.is("013") || phase!=Phase.MAIN || !a.cards.contains(c) || c.zone!=Zone.HAND || a.energy()<required || a.ap()<c.cost)return false;
+        if(c.raid() || a.energy()<required || a.ap()<c.cost)return false;
         if(c.type.equals("Event"))return z==Zone.SIDELINE;
         if(z!=Zone.ENERGY && z!=Zone.FRONT)return false;
         if(c.type.equals("Site") && z!=Zone.ENERGY)return false;
@@ -239,7 +252,8 @@ public final class MatchRules {
     public String playRequirement(Card c) {
         if(blank.free(turn,c))return "";
         if(c.duo()&&!blank.allowed(turn,c,Zone.FRONT))return "Retire Sora e Shiro da Front ou faça o Raid Duplo com os dois Raids.";
-        if(c.raid()&&!c.is("013"))return "Este personagem só pode entrar por Raid";
+        if(c.is("013"))return "Jibril precisa de Raid sobre uma Jibril em campo. Materialização exige uma oferta do rival ou a lealdade desta carta.";
+        if(c.raid())return "Este personagem só pode entrar por Raid";
         Player a=p[turn];
         int required=c.energy;
         if(c.id.equals("official_bleach_083") && a.in(Zone.FRONT).isEmpty() && a.in(Zone.ENERGY).isEmpty())required=0;

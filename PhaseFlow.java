@@ -4,6 +4,10 @@ import static com.unionarena.sandbox.MatchRules.*;
 
 /** Conservative check for optional actions in the current phase. */
 final class PhaseFlow {
+    static boolean mayAdvance(MatchRules g,int viewer,boolean controlling,boolean busy){
+        return g!=null&&g.turn==viewer&&controlling&&!busy&&g.winner<0&&g.attacker==null
+            &&(g.phase!=Phase.START||g.turnDrawn);
+    }
     static boolean hasAction(MatchRules g,MatchEffects effects) {
         if(g.winner>=0 || g.attacker!=null)return true;
         Player p=g.p[g.turn];

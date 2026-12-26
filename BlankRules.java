@@ -61,7 +61,10 @@ final class BlankRules {
         }
         return z!=FRONT||c.duo()||!(c.isName("Sora")||c.isName("Shiro"))||find(w,"016")==null;
     }
-    boolean free(int w,Card c){return c.is("013")&&(c.offer||c.loyal==w)&&c.zone==HAND;}
+    boolean materialized(int w,Card c){
+        return c.is("013")&&c.controller==p[w]&&(c.loyal==w||c.offer&&c.original==1-w);
+    }
+    boolean free(int w,Card c){return c.zone==HAND&&materialized(w,c);}
     void doublePlay(int w,Card c,int slot){
         Card a=raid(w,"Sora",true),b=raid(w,"Shiro",true);
         int target=slot<0?a.slot:slot;
@@ -259,11 +262,14 @@ final class BlankRules {
         if(bottom)pile.addAll(0,a);else pile.addAll(a);
     }
     void order(int chooser,int owner,List<Card> list,boolean bottom,Runnable done){
+        if(chooser!=owner&&!bottom&&list.size()==1){
+            inspect(chooser,"Topo rival",list,done);return;
+        }
         pickOrder(chooser,owner,list,new ArrayList<>(),bottom,done);
     }
     void pickOrder(int w,int owner,List<Card> list,List<Card> acc,boolean bottom,Runnable done){
         if(list.size()<=1){acc.addAll(list);place(owner,acc,bottom);done.run();return;}
-        choose(w,(bottom?"Fundo":"Topo")+" · próxima carta ("+(acc.size()+1)+"ª)",list,false,x->{
+        choose(w,(bottom?"Fundo":"Topo")+" · próxima carta ("+(acc.size()+1)+"ª)"+(owner==w?"":" · deck rival"),list,false,x->{
             list.remove(x);acc.add(x);pickOrder(w,owner,list,acc,bottom,done);
         });
     }
@@ -288,6 +294,7 @@ final class BlankRules {
         });
     }
     void put(int w,Card x,Runnable done){
+        if(x.is("013")&&!free(w,x)){done.run();return;}
         List<Integer> options=new ArrayList<>();List<String> labels=new ArrayList<>();
         for(Zone z:new Zone[]{FRONT,ENERGY})if(allowed(w,x,z))for(int s=0;s<4;s++){
             Card old=p[w].at(z,s);
@@ -305,7 +312,7 @@ final class BlankRules {
     void freeUnit(int w,int max,int n,boolean wish,boolean queen,Runnable done){
         if(n<=0){done.run();return;}
         List<Card> pool=filter(p[w].cards,x->(x.zone==HAND&&(wish||queen)||x.zone==SIDELINE&&!queen)
-            &&x.character()&&(wish||!x.raid()||x.is("013"))&&x.energy<=max&&(wish||p[w].energy()>=x.energy)
+            &&x.character()&&(x.is("013")?free(w,x):wish||!x.raid())&&x.energy<=max&&(wish||p[w].energy()>=x.energy)
             &&(allowed(w,x,FRONT)||allowed(w,x,ENERGY)));
         choose(w,"Jogar sem AP · até "+n,pool,true,x->{
             if(x==null){done.run();return;}
@@ -365,7 +372,7 @@ final class BlankRules {
             });return;
             case "012":bluff(w,done);return;
             case "013":
-                if(c.offer||c.loyal==w){
+                if(materialized(w,c)){
                     c.offer=false;
                     if(c.loyal==w){
                         form(c,3);
@@ -412,7 +419,7 @@ final class BlankRules {
     }
     void die(int w,Card c,boolean both,int roll,Runnable done){
         int v=1-w;
-        note("Terceira Face · dado "+roll+" de 6");
+        note("Terceira Face · dado "+roll+" de 6 · J"+(w+1)+(both?" · dupla em Raid":" · sem dupla"));
         if(!both){
             if(roll<=2)choose(v,"Terceira Face (+2000)",front(v),false,x->{if(x!=null)x.bonus+=2000;done.run();});
             else if(roll<=4)takeMany(w,c,filter(field(w),x->!x.tet()),new ArrayList<>(),2,false,done);
