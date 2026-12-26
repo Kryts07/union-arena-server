@@ -1,3 +1,4 @@
+import com.unionarena.sandbox.DuelSession;
 import com.sun.net.httpserver.*;
 import java.io.*;
 import java.net.*;
@@ -11,11 +12,12 @@ public final class RoomServer {
     static final Map<String,Room> rooms=new HashMap<>();
     static final SecureRandom random=new SecureRandom();
     static final String alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    static final Set<String> actions=Set.of("PICK","DRAW","ADV","PLAY","MOVE","EFFECT","RAID","ATTACK","SURRENDER");
+    static final Set<String> actions=Set.of("PICK","DRAW","ADV","PLAY","MOVE","EFFECT","RAID","DOUBLE","ATTACK","SURRENDER");
     static final class Room {
         final List<String> tokens=new ArrayList<>(),events=new ArrayList<>();
         final List<Integer> decks=new ArrayList<>();
         final List<String> names=new ArrayList<>(),avatars=new ArrayList<>();
+        DuelSession duel;
         boolean listed,ended;int rules;
         final int seed=random.nextInt(Integer.MAX_VALUE);
         long updated=System.currentTimeMillis();
@@ -64,7 +66,7 @@ public final class RoomServer {
         for(int i=0;i<r.names.size();i++)j.add(profile(r,i));return j.toString();
     }
     static String listRooms(long now,int rules) {
-        StringJoiner j=new StringJoiner(",","{\"rules\":702,\"rooms\":[","]}");
+        StringJoiner j=new StringJoiner(",","{\"rules\":702,\"privateRules\":807,\"rooms\":[","]}");
         for(var e:rooms.entrySet()) {
             Room r=e.getValue();
             if(r.rules==rules && r.listed && r.tokens.size()==1 && now-r.updated<600000)
@@ -79,7 +81,7 @@ public final class RoomServer {
         if(path.equals("/list"))return listRooms(now,Integer.parseInt(d.getOrDefault("rules","0")));
         if(path.equals("/create")) {
             int deck=Integer.parseInt(d.getOrDefault("deck","-1"));
-            if(deck<0 || deck>1 || rooms.size()>=500)return error("Deck invalido ou salas ocupadas");
+            if(deck<0 || deck>("807".equals(d.get("rules"))?2:1) || rooms.size()>=500)return error("Deck invalido ou salas ocupadas");
             String code;do{code=code();}while(rooms.containsKey(code));
             Room r=new Room();String token=token();r.tokens.add(token);r.decks.add(deck);r.names.add(name(d));r.avatars.add(avatar(d));r.listed="1".equals(d.get("listed"));r.rules=Integer.parseInt(d.getOrDefault("rules","0"));rooms.put(code,r);
             return "{\"code\":\""+code+"\",\"token\":\""+token+"\",\"seat\":0}";
@@ -88,14 +90,35 @@ public final class RoomServer {
         Room r=rooms.get(code);if(r==null)return error("Sala nao encontrada");
         if(path.equals("/join")) {
             int deck=Integer.parseInt(d.getOrDefault("deck","-1"));
-            if(r.rules!=Integer.parseInt(d.getOrDefault("rules","0")) || deck<0 || deck>1 || r.tokens.size()!=1)return error("Sala cheia ou deck invalido");
+            if(r.rules!=Integer.parseInt(d.getOrDefault("rules","0")) || deck<0 || deck>("807".equals(d.get("rules"))?2:1) || r.tokens.size()!=1)return error("Sala cheia ou deck invalido");
             String token=token();r.tokens.add(token);r.decks.add(deck);r.names.add(name(d));r.avatars.add(avatar(d));r.updated=now;
+            if(r.rules==807)r.duel=new DuelSession(r.decks.get(0),deck,random.nextLong());
             return "{\"code\":\""+code+"\",\"token\":\""+token+"\",\"seat\":1}";
         }
         int seat=r.tokens.indexOf(d.get("token"));if(seat<0)return error("Sessao invalida");
         if(path.equals("/leave") && r.tokens.size()==1){rooms.remove(code);return "{\"ok\":true}";}
         r.updated=now;
         int after=Integer.parseInt(d.getOrDefault("after","0"));
+        if(r.duel!=null) {
+            int rev=r.duel.revision();
+            if(after<0||after>rev)return error("Sequencia invalida");
+            if(path.equals("/poll")){
+                boolean full=after!=rev||"1".equals(d.get("full"));
+                return "{\"ready\":true,\"decks\":"+r.decks+",\"revision\":"+rev+
+                    ",\"ended\":"+r.duel.ended()+("1".equals(d.get("profiles"))?",\"profiles\":"+profiles(r):"")+
+                    (full?",\"view\":"+quote(r.duel.view(seat)):"")+"}";
+            }
+            if(path.equals("/event")){
+                String raw=d.getOrDefault("args","");
+                if(raw.length()>48||rev>=10000)return error("Pedido invalido");
+                try{
+                    int[] values=raw.isEmpty()?new int[0]:Arrays.stream(raw.split(",",-1)).mapToInt(Integer::parseInt).toArray();
+                    r.duel.accept(seat,after,d.getOrDefault("action",""),values);
+                    return "{\"ok\":true}";
+                }catch(IllegalArgumentException|IndexOutOfBoundsException ex){return error("Jogada invalida ou partida atualizada");}
+            }
+            return error("Rota desconhecida");
+        }
         if(after<0 || after>r.events.size())return error("Sequencia invalida");
         if(path.equals("/poll"))
             return "{\"ready\":"+(r.decks.size()==2)+",\"decks\":"+r.decks+",\"seed\":"+r.seed+
@@ -117,7 +140,11 @@ public final class RoomServer {
     }
     public static void main(String[] args)throws Exception {
         int port=Integer.parseInt(System.getenv().getOrDefault("PORT","8080"));
-        HttpServer server=HttpServer.create(new InetSocketAddress(port),0);
+        start(new InetSocketAddress(port),Executors.newCachedThreadPool());
+        System.out.println("Union Arena rooms: "+port);
+    }
+    static HttpServer start(InetSocketAddress address,Executor pool)throws IOException{
+        HttpServer server=HttpServer.create(address,0);
         server.createContext("/",exchange->{
             if(exchange.getRequestMethod().equals("GET") && exchange.getRequestURI().getPath().equals("/")) {
                 byte[] page="Union Arena Sandbox - servidor online".getBytes(StandardCharsets.UTF_8);
@@ -141,7 +168,6 @@ public final class RoomServer {
             try(OutputStream out=exchange.getResponseBody()){out.write(bytes);}
             finally{exchange.close();}
         });
-        server.setExecutor(Executors.newCachedThreadPool());server.start();
-        System.out.println("Union Arena rooms: "+port);
+        server.setExecutor(pool);server.start();return server;
     }
 }
