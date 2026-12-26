@@ -44,7 +44,7 @@ public final class DuelSession {
         out.writeInt(c.bonus);out.writeInt(c.attacksLeft);out.writeInt(c.form);out.writeInt(c.interest);
         out.writeInt(c.rank);out.writeInt(c.expires);out.writeInt(c.loyal);out.writeInt(c.guard);
         out.writeInt(c.pieces0);out.writeInt(c.pieces1);out.writeInt(engine.game.turn==viewer?c.mission:-1);
-        int f=0;for(boolean value:new boolean[]{c.rest,c.offer,c.weak,c.strike,c.chain,c.doubleRaid,c.extraGen,c.conditional,c.used,c.noHighBlock,c.impact,c.doubleReactivated,c.doubleUsed,c.moved})
+        int f=0;for(boolean value:new boolean[]{c.rest,c.offer,c.weak,c.strike,false,c.doubleRaid,c.extraGen,c.conditional,c.used,c.noHighBlock,c.impact,c.doubleReactivated,c.doubleUsed,c.moved})
             f=(f<<1)|(value?1:0);
         out.writeInt(f);out.writeInt(c.usedTurn.size());for(String s:c.usedTurn)out.writeUTF(s);
         out.writeInt(c.under.size());for(Card u:c.under)writeCard(out,u,viewer);

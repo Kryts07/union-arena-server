@@ -50,7 +50,7 @@ final class BotStrategy {
         Player p=g.p[who],enemy=g.p[1-who];
         switch(c.id) {
             case "NGNL01-017":return g.blank.front(1-who).isEmpty()?-1:4;
-            case "NGNL01-018":return p.in(Zone.SIDELINE).stream().anyMatch(x->x.name.equals("Sora")||x.name.equals("Shiro"))?3:-1;
+            case "NGNL01-018":return p.in(Zone.SIDELINE).stream().anyMatch(x->x.matchesName("Sora")||x.matchesName("Shiro"))?3:-1;
             case "NGNL01-021":return 3;
             case "NGNL01-023":return g.blank.front(1-who).isEmpty()?-1:1;
             case "official_sao_065":case "official_bleach_064":

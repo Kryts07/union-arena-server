@@ -121,19 +121,24 @@ final class BlankRules {
         if(c.character())left=true;
         c.form=c.interest=c.rank=c.pieces0=c.pieces1=0;c.expires=c.guard=c.mission=-1;
         c.strike=c.weak=c.doubleRaid=c.chain=false;c.offer=false;
-        if(bonds.removeIf(b->b.other(c)!=null))mark();
+        // Either linked character leaving the field triggers the other.
+        // Remove the link before queuing the effect to prevent recursion.
+        for(Bond link:new ArrayList<>(bonds)){
+            Card other=link.other(c);
+            if(other==null)continue;
+            bonds.remove(link);
+            g.queue.add(link.owner,"Resolver efeito",done->{
+                if(Player.line(other.zone))remove(link.owner,other,SIDELINE,done);else done.run();
+            });
+        }
+        mark();
     }
     void defeat(Card a,Card b){
         int w=g.turn;
         if(site()&&rank(a)>rank(b)&&!drew[w]){
             p[w].draw();drew[w]=true;note("Contra a Hierarquia · compra");
         }
-        for(Bond link:new ArrayList<>(bonds)){
-            Card other=link.other(b);if(other==null)continue;
-            g.queue.add(link.owner,"Pacto Inquebrável",done->{
-                if(Player.line(other.zone))remove(link.owner,other,SIDELINE,done);else done.run();
-            });
-        }
+
         for(Card t:all())if(t.tet()&&t.mission==0)g.queue.add(w,"Desafio divino",done->score(w,t,0,done));
     }
     void start(){
@@ -142,7 +147,7 @@ final class BlankRules {
         silence[w]=muteNext[w];muteNext[w]=false;silence[1-w]=false;
         noAp[w]=lockNext[w];lockNext[w]=false;noAp[1-w]=false;
         if(noAp[w])for(Card c:p[w].in(AP))c.rest=true;
-        bonds.removeIf(x->x.owner==w);
+        // Links persist until either character leaves the field.
         for(Player a:p)for(Card c:a.cards){
             c.usedTurn.clear();
             if(c.expires==w){c.rank=0;c.expires=-1;}
@@ -281,7 +286,7 @@ final class BlankRules {
         });
     }
     void named(int w,String name,boolean skip,Runnable done){
-        choose(w,"Recupere "+name,filter(p[w].in(SIDELINE),x->x.character()&&x.name.equals(name)),skip,x->{
+        choose(w,"Recupere "+name,filter(p[w].in(SIDELINE),x->x.matchesName(name)),skip,x->{
             if(x!=null)p[w].move(x,HAND);
             if(name.equals("Sora"))named(w,"Shiro",skip,done);else done.run();
         });
@@ -347,7 +352,7 @@ final class BlankRules {
             case "004":case "009":{
                 List<Card> pool=top(w,3);
                 boolean sora=c.is("004");
-                List<Card> valid=filter(pool,x->sora?x.name.equals("Sora")&&x.character():x.type.equals("Event"));
+                List<Card> valid=filter(pool,x->sora?x.matchesName("Sora"):x.type.equals("Event"));
                 inspect(w,"Confira o topo",pool,()->choose(w,sora?"Revelar Sora":"Revelar evento",valid,true,x->{
                     if(x!=null){reveal(x,"Revelada");pool.remove(x);p[w].move(x,HAND);}
                     order(w,w,pool,true,done);
@@ -555,10 +560,10 @@ final class BlankRules {
     }
     void pact(int w,Card t,Runnable done){
         choose(w,"Pacto · escolha um aliado",front(w),false,x->
-            choose(1-w,"Pacto · escolha um aliado",filter(front(1-w),y->legal(w,t,y)),false,y->{
+            choose(w,"Escolha 1 personagem da Front Line adversária",filter(front(1-w),y->legal(w,t,y)),false,y->{
                 if(x==null||y==null){done.run();return;}
                 t.usedTurn.add("pact");
-                target(w,t,y,()->{bonds.add(new Bond(x,y,w));mark();note("Pacto · "+x.name+" e "+y.name);done.run();},done);
+                bonds.add(new Bond(x,y,w));mark();done.run();
             }));
     }
     List<String> actions(int w,Card c){

@@ -26,6 +26,8 @@ public final class MatchRules {
         boolean blank(){return id.startsWith("NGNL01-");}
         boolean tet(){return is("015");}
         boolean duo(){return is("016");}
+        // Name matching in searches, reveals and recovery also applies outside the field.
+        boolean matchesName(String n){return character() && (name.equals(n)||duo()&&(n.equals("Sora")||n.equals("Shiro")));}
         boolean isName(String n){return character() && (name.equals(n)||duo()&&Player.line(zone)&&(n.equals("Sora")||n.equals("Shiro")));}
         boolean realRaid(){return !under.isEmpty()||doubleRaid;}
         final Set<String> usedTurn=new HashSet<>();
