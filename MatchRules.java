@@ -353,12 +353,15 @@ public final class MatchRules {
     public Card resolveAttack(Card blocker) {
         if(attacker==null)return null;
         Player defender=p[1-turn];Card damage=null;
-        if(blocker!=null && blockers().contains(blocker)) {
+        List<Card> defenders=blockers();
+        if(!defenders.isEmpty()&&blank.required(defenders.get(0))&&!defenders.contains(blocker))blocker=defenders.get(0);
+        if(blocker!=null && defenders.contains(blocker)) {
+            boolean beaten=blank.combat(attacker,blocker)>=blank.combat(blocker,attacker);
             blocker.rest=true;if(blocker.form==1)blocker.guard=-1;
             if(blocker.has("[Double Block]") && !blocker.doubleUsed) {
                 blocker.rest=false;blocker.doubleUsed=true;
             }
-            if(blank.combat(attacker,blocker)>=blank.combat(blocker,attacker)) {
+            if(beaten) {
                 if(!blank.saved) {blank.victory(attacker,true);blank.defeat(attacker,blocker);defender.move(blocker,Zone.SIDELINE);}
                 blank.saved=false;
                 if(attacker.impact) {

@@ -94,10 +94,21 @@ final class BlankRules {
         if(!x.character()||!x.blank()&&!site())return "";
         return x.tet()?"∞ — DEUS ÚNICO":"EXEED "+rank(x)+(x.rank>0?" ✦":"");
     }
+    boolean ownDisboard(Card unit){
+        return unit.controller!=null&&find(unit.controller.owner,"019")!=null;
+    }
+    boolean predictionGuard(Card c){
+        return c.form==1&&c.guard==g.turn&&c.zone==FRONT&&c.controller==p[1-g.turn]&&g.attacker!=null;
+    }
     int combat(Card x,Card y){
         if(x.masked)return x.illusion;
-        int bp=x.form==1?5000:x.power();
-        if(!site()||x.tet()||y.tet())return bp;
+        int bp=x.power();
+        // Only battle values get Disboard's bonus. They never qualify an attack for a block.
+        if(x.form==1&&y==g.attacker){
+            if(required(x))bp+=1000;
+            else if(predictionGuard(x))bp=5000;
+        }
+        if(!ownDisboard(x)||x.tet()||y.tet())return bp;
         int a=rank(x),b=rank(y);
         if(nativeImanity(x))bp+=ExeedLaw.humanity(a,b);
         if(x.blank()&&a>=2&&a<=7&&!y.blank()&&b>a&&x.controller!=null) {
@@ -111,11 +122,14 @@ final class BlankRules {
         if(c.power()<=2000)for(Player a:p)for(Card x:a.cards)if(x.form==1)return false;
         return true;
     }
-    boolean required(Card c){return g.attacker!=null&&c.form==1&&g.attacker.power()>4000;}
+    boolean required(Card c){
+        return c.form==1&&c.zone==FRONT&&!c.rest&&c.controller==p[1-g.turn]&&
+            g.attacker!=null&&g.attacker.power()>4000&&!(g.attacker.noHighBlock&&c.power()>=4000);
+    }
     List<Card> filterBlocks(List<Card> b){
-        Card a=g.attacker;if(a==null)return b;
+        Card a=g.attacker;if(a==null){b.removeIf(x->x.form==1||x.tet());return b;}
         int w=g.turn;
-        b.removeIf(x->x.tet()||x.form==1&&!required(x)&&x.guard!=w||
+        b.removeIf(x->x.tet()||x.form==1&&!required(x)&&!predictionGuard(x)||
             a.form==3&&has(w,"Sora")&&x.power()<a.power()||
             (a.isName("Sora")||a.isName("Shiro"))&&has(w,"Sora")&&loyal(w,"")!=null&&x.power()<3000);
         if(b.stream().anyMatch(this::required))b.removeIf(x->!required(x));
@@ -146,7 +160,7 @@ final class BlankRules {
     }
     void defeat(Card a,Card b){
         int w=a.controller.owner;
-        if(site()&&nativeImanity(a)&&rank(a)>rank(b)&&rank(b)>0&&!drew[w]){
+        if(ownDisboard(a)&&nativeImanity(a)&&rank(a)>rank(b)&&rank(b)>0&&!drew[w]){
             drew[w]=true;
             g.queue.add(w,"A Humanidade Não se Curva",done->{
                 List<Card> deck=p[w].in(DECK);
@@ -172,7 +186,8 @@ final class BlankRules {
         for(Player a:p)for(Card c:a.cards){
             c.usedTurn.clear();
             if(c.expires==w){c.rank=0;c.expires=-1;}
-            if(a==p[w]){c.weak=false;c.guard=-1;}
+            if(a==p[w])c.weak=false;
+            c.guard=c.form==1&&a!=p[w]&&c.guard==2+w?w:-1;
         }
         if(e==null)return;
         mark();
@@ -226,7 +241,7 @@ final class BlankRules {
         if(x==null||x.tet()||x.is("019")&&!siteRights[w])return false;
         if(x.controller==p[w])return true;
         if(src.character()&&x.is("013")&&x.form==3&&src.power()<x.power())return false;
-        if(site()&&src.character()&&x.is("013")&&sourceRank>rank(x)&&units(w).stream().noneMatch(y->y!=src))return false;
+        if(src.character()&&x.is("013")&&sourceRank>rank(x)&&units(w).stream().noneMatch(y->y!=src))return false;
         if(!site())return true;
         int cost=ExeedLaw.extraCost(sourceRank,rank(x));
         return cost>=0&&(cost==0||p[w].in(HAND).stream().anyMatch(card->card!=src));
@@ -978,7 +993,7 @@ final class BlankRules {
                 case "Prever o topo adversário":
                     opt(w,"Um Espetáculo Digno de Mim",j->{
                         c.usedTurn.add("predict");Card x=p[1-w].top(DECK);
-                        if(type(x)==j){c.interest++;c.guard=1-w;}
+                        if(type(x)==j){c.interest++;c.guard=2+(1-w);}
                         reveal(x,"Previsão "+TYPES[j]+(type(x)==j?" ✓":" ✕"));done.run();
                     },TYPES);return;
                 case "Heaven’s Strike":
