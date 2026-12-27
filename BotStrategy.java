@@ -11,13 +11,13 @@ final class BotStrategy {
         Action(Kind k,Card c,Zone z,Card o){kind=k;card=c;zone=z;other=o;}
     }
     static double board(Card c) {
-        double v=c.power()/1000.0+c.gen*.7;
+        double v=c.visibleBP()/1000.0+c.gen*.7;
         if(c.raid())v+=.7;
         if(c.impact || c.has("[Double Block]"))v+=.8;
         return v;
     }
     static double hand(Card c) {
-        double v=c.power()/1000.0+c.gen*.8-c.cost*.3;
+        double v=c.visibleBP()/1000.0+c.gen*.8-c.cost*.3;
         if(c.energy==0 && c.gen>0)v+=2;
         if(c.raid())v+=1;
         if(c.has("[When Played]"))v+=.7;
@@ -28,7 +28,7 @@ final class BotStrategy {
         Card best=null;double score=-100;
         for(Card c:g.blockers()) {
             double s;
-            if(g.blank.combat(c,g.attacker)>g.blank.combat(g.attacker,c))s=10-board(c)*.2;
+            if(g.blank.displayCombat(c,g.attacker)>g.blank.displayCombat(g.attacker,c))s=10-board(c)*.2;
             else s=4-board(c)*.4-(g.attacker.impact?6:0);
             if(s>score){score=s;best=c;}
         }
@@ -56,7 +56,7 @@ final class BotStrategy {
             case "official_sao_065":case "official_bleach_064":
                 int cap=p.in(Zone.FRONT).stream().anyMatch(x->x.name.equals("Kirito") || x.name.equals("Ichigo Kurosaki"))
                     || p.in(Zone.ENERGY).stream().anyMatch(x->x.name.equals("Kirito") || x.name.equals("Ichigo Kurosaki"))?5000:3000;
-                return enemy.in(Zone.FRONT).stream().anyMatch(x->x.power()<=cap)?5:-5;
+                return enemy.in(Zone.FRONT).stream().anyMatch(x->x.visibleBP()<=cap)?5:-5;
             case "official_sao_063":case "official_bleach_066":
                 return 1.2*(3-p.ap())-1;
             case "official_sao_109":return p.in(Zone.ENERGY).isEmpty() && p.in(Zone.FRONT).isEmpty()?-2:1.5;

@@ -12,7 +12,7 @@ final class OnlineEngine implements MatchEffects.Decisions, ResolutionQueue.Orde
     final IdentityHashMap<Card,Integer> ids=new IdentityHashMap<>();
     final Set<String> noAffinity;
     OnlineEngine(){noAffinity=DeckData.plain;game=new MatchRules(new Random());effects=new MatchEffects(this,game);}
-    boolean privateGame;
+    int viewer=-1; boolean privateGame;
     OnlineEngine(int a,int b,long seed){this(DeckData.deck(a),DeckData.deck(b),seed,DeckData.plain);privateGame=true;}
     Runnable changed=()->{};
     int choosing=-1;
@@ -55,7 +55,7 @@ final class OnlineEngine implements MatchEffects.Decisions, ResolutionQueue.Orde
     public boolean noAffinity(Card c){return noAffinity.contains(c.id);}
     public void chooseEffect(int who,String title,List<Card> options,boolean optional,Consumer<Card> next) {
         List<String> names=new ArrayList<>();List<Card> images=new ArrayList<>(options);
-        for(Card c:options)names.add(c.name+" · "+c.power()+" BP");
+        for(Card c:options)names.add(c.name+" · "+c.visibleBP()+" BP");
         if(optional){names.add("Pular");images.add(null);}
         if(names.isEmpty()){next.accept(null);return;}
         ask(who,title,names,images,i->next.accept(i<options.size()?options.get(i):null));
@@ -93,7 +93,7 @@ final class OnlineEngine implements MatchEffects.Decisions, ResolutionQueue.Orde
         List<Card> blockers=game.blockers();
         if(blockers.isEmpty()){afterAttack(null);return;}
         List<String> names=new ArrayList<>();
-        for(Card c:blockers)names.add(c.name+" · "+c.power()+" BP");
+        for(Card c:blockers)names.add(c.name+" · "+c.visibleBP()+" BP");
         List<Card> images=new ArrayList<>(blockers);if(!game.blank.required(blockers.get(0))){names.add("Não bloquear");images.add(null);}
         ask(1-game.turn,"Escolha quem bloqueia",names,images,i->afterAttack(i<blockers.size()?blockers.get(i):null));
     }
@@ -164,7 +164,7 @@ final class OnlineEngine implements MatchEffects.Decisions, ResolutionQueue.Orde
                 payPlay(actor,c,c.cost,()->effects.raidPosition(actor,c,base,()->{effects.enqueuePlay(actor,c,base);drain();}));break;
             }
             case "ATTACK": {
-                Card c=card(a[0]);require(game.attack(c));effects.enqueueAttack(actor,c);drain(()->game.blank.attack(actor,c,this::blockChoice));break;
+                Card c=card(a[0]);require(game.attack(c));effects.enqueueAttack(actor,c);drain(()->game.blank.attack(actor,c,()->game.blank.nextMove(1-actor,this::blockChoice)));break;
             }
             default:throw new IllegalArgumentException("Ação desconhecida");
         }

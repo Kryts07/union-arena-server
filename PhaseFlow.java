@@ -29,7 +29,7 @@ final class PhaseFlow {
                         if(g.canPlace(c,z))return true;
                 return false;
             case ATTACK:
-                for(Card c:p.in(Zone.FRONT))if(c.character() && !c.rest)return true;
+                for(Card c:p.in(Zone.FRONT))if(c.character() && !c.rest && g.blank.canAttack(c))return true;
                 return false;
             default:return true;
         }

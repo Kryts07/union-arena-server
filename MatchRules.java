@@ -6,7 +6,7 @@ import java.util.function.BiConsumer;
 
 /** Local match state. Card-specific effects may be resolved through the table controls. */
 public final class MatchRules {
-    public enum Zone {DECK,HAND,LIFE,FRONT,ENERGY,AP,SIDELINE,REMOVAL,REVEAL}
+    public enum Zone {DECK,HAND,LIFE,FRONT,ENERGY,AP,SIDELINE,REMOVAL,REVEAL,MEMORY}
     public enum Phase {START,MOVEMENT,MAIN,ATTACK}
     public interface MoveListener {void moved(int owner,Card card,Zone from,Zone to,int fromSlot,int toSlot);}
     public static final class Card {
@@ -21,7 +21,9 @@ public final class MatchRules {
         int pieces0,pieces1,mission=-1;
         Player controller;
         public String code(){return id.equals("NGNL01-003-ALT")?"NGNL01-003":id;}
-        public String art(){return form==0?id:id+(char)('A'+form-1);}
+        boolean elf,masked,bottomTransfer,bottomSource; int requestedSlot=-1,receivingSeat=-1; int illusion;
+        int visibleBP(){return is("006")&&elf?illusion:power();}
+        public String art(){if(elf)return "NGNL01-006A";return form==0?id:id+(char)('A'+form-1);}
         boolean is(String value){return code().equals("NGNL01-"+value);}
         boolean blank(){return id.startsWith("NGNL01-");}
         boolean tet(){return is("015");}
@@ -36,11 +38,12 @@ public final class MatchRules {
             this.id=id;this.name=name;this.type=type;this.energy=energy;this.cost=cost;
             this.bp=bp;this.gen=gen;this.effect=effect;this.trigger=trigger;
         }
-        public int power(){if(tet())return 0;
+        public int power(){if(masked)return illusion;if(tet())return 0;
             if(strike)return 500;
             if(weak)return 1000;
             int devotion=form==3 && controller!=null?500*((controller.hasName("Sora")?1:0)+(controller.hasName("Shiro")?1:0)):0;
-            return Math.max(0,bp+bonus+(conditional?500:0)+devotion);}
+            boolean pair=is("006")&&controller!=null&&controller.game!=null&&controller.game.blank.adjacent(controller.owner,this,1,"007");
+            return Math.max(0,(elf?4000:bp)+(pair?500:0)+bonus+(conditional?500:0)+devotion);}
         public boolean character(){return type.equals("Character");}
         public boolean has(String word){return effect.toLowerCase(Locale.ROOT).contains(word.toLowerCase(Locale.ROOT));}
         public boolean raid(){return is("011")||is("012")||is("013")||effect.trim().startsWith("[Raid]");}
@@ -88,12 +91,13 @@ public final class MatchRules {
             c.doubleUsed=false;c.doubleReactivated=false;c.attacksLeft=0;c.moved=false;c.conditional=false;
         }
         public void move(Card c,Zone z) {
+            if(c.is("019") && line(c.zone) && z!=c.zone && game!=null && !game.blank.siteRelease)return;
             if(c.tet() && c.zone==Zone.FRONT && z!=Zone.FRONT && game!=null && !game.blank.tetExit)return;
             if(c.original<0)c.original=owner;if(c.offer && z!=Zone.HAND && !line(z))c.offer=false;
             c.controller=this;
             Zone previous=c.zone;
             if(previous==Zone.LIFE)c.lifeOriginSlot=in(Zone.LIFE).indexOf(c);
-            int priorSlot=line(previous)?slotOf(c):-1;
+            int priorSlot=line(previous)?slotOf(c):previous==Zone.LIFE?c.lifeOriginSlot:previous==Zone.HAND?in(Zone.HAND).indexOf(c):previous==Zone.DECK&&c.bottomSource?-2:-1;
             cards.remove(c);
             boolean fieldBefore=previous==Zone.FRONT || previous==Zone.ENERGY;
             boolean fieldAfter=z==Zone.FRONT || z==Zone.ENERGY;
@@ -105,7 +109,7 @@ public final class MatchRules {
             boolean sidelined=(c.zone==Zone.FRONT || c.zone==Zone.ENERGY) && z==Zone.SIDELINE;
             List<Card> bases=Collections.emptyList();
             if(fieldBefore&&!fieldAfter){
-                if(game!=null)game.blank.depart(c);
+                if(game!=null){game.blank.exitAlliance(c,z);game.blank.depart(c);}
                 if(!c.under.isEmpty()){
                     // Desmonte a pilha inteira antes de anunciar qualquer movimento.
                     bases=new ArrayList<>(c.under);c.under.clear();
@@ -118,7 +122,7 @@ public final class MatchRules {
                     }
                 }
             }
-            int nextSlot=line(z)?(previous==z?priorSlot:freeSlot(z,c)):-1;
+            int nextSlot=line(z)?(previous==z?priorSlot:c.requestedSlot>=0&&at(z,c.requestedSlot)==null?c.requestedSlot:freeSlot(z,c)):z==Zone.DECK&&c.bottomTransfer?-2:-1;
             c.zone=z;c.slot=nextSlot;
             if(!(fieldBefore && fieldAfter)) {
                 resetZoneState(c);
@@ -129,18 +133,25 @@ public final class MatchRules {
             }else cards.add(c);
             // A base não é outro personagem derrotado. Só a carta de cima dispara When Sidelined.
             for(Card base:bases)base.controller.moves.moved(base.controller.owner,base,previous,Zone.SIDELINE,priorSlot,-1);
-            if(previous!=z)moves.moved(owner,c,previous,z,priorSlot,nextSlot);
+            if(previous!=z || c.bottomTransfer)moves.moved(owner,c,previous,z,priorSlot,nextSlot);
             if(sidelined)this.sidelined.accept(c);
         }
+        public void bottom(Card c){
+            c.bottomTransfer=true;try{move(c,Zone.DECK);if(c.zone==Zone.DECK){cards.remove(c);cards.add(0,c);}}finally{c.bottomTransfer=false;}
+        }
+        public void fromBottom(Card c,Zone z){c.bottomSource=true;try{move(c,z);}finally{c.bottomSource=false;}}
         public Card draw(){Card c=top(Zone.DECK);if(c!=null)move(c,Zone.HAND);return c;}
         public void mulligan(Random random) {
-            List<Card> hand=in(Zone.HAND);cards.removeAll(hand);
+            List<Card> hand=in(Zone.HAND);
+            for(int i=hand.size()-1;i>=0;i--)moves.moved(owner,hand.get(i),Zone.HAND,Zone.DECK,i,-2);
+            cards.removeAll(hand);
             for(Card c:hand)c.zone=Zone.DECK;
             int first=0;for(int i=0;i<cards.size();i++) if(cards.get(i).zone==Zone.DECK){first=i;break;}
             cards.addAll(first,hand);
             for(int i=0;i<7;i++)draw();
             List<Card> deck=in(Zone.DECK);Collections.shuffle(deck,random);
             cards.removeAll(deck);cards.addAll(deck);
+            if(game!=null)game.onShuffle.accept(owner);
         }
         public boolean pay(int n) {
             if(n<0 || ap()<n)return false;spent+=n;
@@ -169,6 +180,9 @@ public final class MatchRules {
             };
         }
     }
+    public java.util.function.BiConsumer<Card,Boolean> onOverlay=(c,enter)->{};
+    public Consumer<Card> onUnseal=c->{},onPublicReveal=c->{};
+    public java.util.function.IntConsumer onShuffle=w->{};
     public MoveListener onMove=(owner,c,from,to,a,b)->{};
     public void prepare() {
         shuffleDecks();dealOpeningHands();
@@ -239,13 +253,14 @@ public final class MatchRules {
         return canPlace(c,z) && (z==Zone.SIDELINE || p[turn].in(z).size()<4);
     }
     public boolean canPlace(Card c,Zone z) {
+        if(c.is("019")&&blank.site())return false;
         Player a=p[turn];
         int required=c.energy;
         if(c.id.equals("official_bleach_083") && a.in(Zone.FRONT).isEmpty() && a.in(Zone.ENERGY).isEmpty())required=0;
         if(phase!=Phase.MAIN||!a.cards.contains(c)||c.zone!=Zone.HAND||!blank.allowed(turn,c,z))return false;
         if(blank.free(turn,c))return Player.line(z);
         if(c.raid() || a.energy()<required || a.ap()<c.cost)return false;
-        if(c.type.equals("Event"))return z==Zone.SIDELINE;
+        if(c.type.equals("Event"))return z==Zone.SIDELINE&&blank.eventAvailable(turn,c);
         if(z!=Zone.ENERGY && z!=Zone.FRONT)return false;
         if(c.type.equals("Site") && z!=Zone.ENERGY)return false;
         return true;
@@ -278,7 +293,7 @@ public final class MatchRules {
         if(!canPlace(c,z))return false;
         boolean line=z==Zone.FRONT || z==Zone.ENERGY;
         if(line && a.in(z).size()>=4) {
-            if(old==null || old.tet() || old.zone!=z || !a.in(z).contains(old))return false;
+            if(old==null || old.tet() || old.is("019") && blank.site() || old.zone!=z || !a.in(z).contains(old))return false;
         } else if(old!=null)return false;
         int slot=old!=null?a.slotOf(old):preferredSlot;
         if(line && (slot<0 || slot>=4 || (a.at(z,slot)!=null && a.at(z,slot)!=old)))
@@ -300,7 +315,7 @@ public final class MatchRules {
         Player a=p[turn];
         if(!canPlace(c,z) || (z!=Zone.FRONT && z!=Zone.ENERGY) ||
             a.in(z).size()!=4 || old.zone!=z || !a.in(z).contains(old))return false;
-        if(old.tet())return false;a.pay(blank.free(turn,c)?0:c.cost);a.move(old,Zone.REMOVAL);a.move(c,z);
+        if(old.tet()||old.is("019"))return false;a.pay(blank.free(turn,c)?0:c.cost);a.move(old,Zone.REMOVAL);a.move(c,z);
         c.rest=!c.id.equals("official_sao_108");return true;
     }
     public boolean raid(Card c,Card base,boolean front,boolean free) {
@@ -309,16 +324,17 @@ public final class MatchRules {
     public boolean raidFor(int owner,Card c,Card base,boolean front,boolean free) {
         Player a=p[owner];
         if(blank.free(owner,c)||!blank.allowed(owner,c,front?Zone.FRONT:base.zone)||!c.raid() || (!free && (phase!=Phase.MAIN || c.zone!=Zone.HAND || a.ap()<c.cost))
-            || a.energy()<c.energy || !a.cards.contains(c) || !a.cards.contains(base)
+            || (!(free&&c.zone==Zone.MEMORY)&&a.energy()<c.energy) || !a.cards.contains(c) || !a.cards.contains(base)
             || !base.character() || base.raid() || !base.name.equals(c.name)
             || (base.zone!=Zone.FRONT && base.zone!=Zone.ENERGY))return false;
         if(front && base.zone==Zone.ENERGY && a.in(Zone.FRONT).size()>=4)return false;
         if(!free)a.pay(c.cost);
         Zone z=front?Zone.FRONT:base.zone;
         int slot=z==base.zone?a.slotOf(base):a.freeSlot(z,null);
+        Zone from=c.zone;int prior=from==Zone.HAND?a.in(from).indexOf(c):from==Zone.LIFE?a.in(from).indexOf(c):c.slot;
         c.controller=a;if(c.original<0)c.original=owner;a.cards.remove(base);a.cards.remove(c);
         c.under.add(base);c.under.addAll(base.under);base.under.clear();
-        c.zone=z;c.slot=slot;c.rest=false;c.bonus=0;a.cards.add(c);return true;
+        c.zone=z;c.slot=slot;c.rest=false;c.bonus=0;a.cards.add(c);a.moves.moved(owner,c,from,z,prior,slot);return true;
     }
     public boolean attack(Card c) {
         if(!blank.canAttack(c)||phase!=Phase.ATTACK || attacker!=null || !p[turn].cards.contains(c) || c.zone!=Zone.FRONT || c.rest || !c.character())return false;
@@ -343,18 +359,30 @@ public final class MatchRules {
                 blocker.rest=false;blocker.doubleUsed=true;
             }
             if(blank.combat(attacker,blocker)>=blank.combat(blocker,attacker)) {
-                if(!blank.saved) {blank.defeat(attacker,blocker);defender.move(blocker,Zone.SIDELINE);}
+                if(!blank.saved) {blank.victory(attacker,true);blank.defeat(attacker,blocker);defender.move(blocker,Zone.SIDELINE);}
                 blank.saved=false;
                 if(attacker.impact) {
                     damage=defender.top(Zone.LIFE);if(damage!=null)defender.move(damage,Zone.REVEAL);
                 }
+            } else {
+                blank.victory(blocker,false);blank.defeat(blocker,attacker);
+                p[turn].move(attacker,Zone.SIDELINE);
             }
-        } else {
+        } else if(!blank.waive) {
             damage=defender.top(Zone.LIFE);
             if(damage!=null)defender.move(damage,Zone.REVEAL);
         }
 
-        attacker=null;return damage;
+        if(damage!=null&&damage.tet()){intervene(defender,damage);damage=null;}
+        blank.waive=false;attacker=null;return damage;
+    }
+    void intervene(Player defender,Card tet){
+        Card replacement=defender.top(Zone.DECK);
+        if(replacement!=null){
+            defender.move(replacement,Zone.LIFE);
+            defender.move(tet,Zone.DECK);
+        }else defender.move(tet,Zone.LIFE);
+        blank.note("Tet · Intervenção Divina · dano anulado");
     }
     public void checkLife() {if(p[1-turn].in(Zone.LIFE).isEmpty())winner=turn;}
     public void next() {

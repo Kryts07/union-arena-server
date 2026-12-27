@@ -93,7 +93,7 @@ final class MatchEffects {
             boolean cheap=title.contains("Remoção") || title.contains("mão na Sideline") ||
                 title.contains("fundo") || title.contains("Devolver personagem à mão") ||
                 title.contains("Trocar personagem da Front");
-            for(Card c:options) if(cheap?c.power()<best.power():c.power()>best.power())best=c;
+            for(Card c:options) if(cheap?c.visibleBP()<best.visibleBP():c.visibleBP()>best.visibleBP())best=c;
             next.accept(best);return;
         }
         ui.chooseEffect(who,title,options,optional,next);
@@ -305,6 +305,7 @@ final class MatchEffects {
         done.run();
     }
     void trigger(int who,Card c,Runnable done) {
+        if(c.tet()&&c.zone==Zone.REVEAL){g.intervene(g.p[who],c);done.run();return;}
         if(c.is("013")){g.blank.give(who,1-who,c);done.run();return;}
         if(c.is("006")||c.is("007")){g.blank.getPair(who,c,done);return;}
         String t=c.trigger.toUpperCase(Locale.ROOT);
