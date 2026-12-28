@@ -23,7 +23,7 @@ public final class MatchRules {
         public String code(){return id.equals("NGNL01-003-ALT")?"NGNL01-003":id;}
         boolean elf,masked,bottomTransfer,bottomSource; int requestedSlot=-1,receivingSeat=-1; int illusion;
         int visibleBP(){return is("006")&&elf?illusion:power();}
-        public String art(){if(elf)return "NGNL01-006A";return form==0?id:id+(char)('A'+form-1);}
+        public String art(){if(!Player.line(zone))return id;if(elf&&is("006"))return "NGNL01-006A";return form<1||form>3||!is("013")?id:id+(char)('A'+form-1);}
         boolean is(String value){return code().equals("NGNL01-"+value);}
         boolean blank(){return id.startsWith("NGNL01-");}
         boolean tet(){return is("015");}
@@ -43,13 +43,24 @@ public final class MatchRules {
             if(weak)return 1000;
             int devotion=form==3 && controller!=null?500*((controller.hasName("Sora")?1:0)+(controller.hasName("Shiro")?1:0)):0;
             boolean pair=is("006")&&controller!=null&&controller.game!=null&&controller.game.blank.adjacent(controller.owner,this,1,"007");
-            return Math.max(0,(elf?4000:bp)+(pair?500:0)+bonus+(conditional?500:0)+devotion);}
+            int greenBonus=controller!=null&&controller.game!=null?controller.game.shunsui.bonus(this):0;
+            return Math.max(0,(elf?4000:bp)+(pair?500:0)+bonus+(conditional?500:0)+devotion+greenBonus);}
         public boolean character(){return type.equals("Character");}
         public boolean has(String word){return effect.toLowerCase(Locale.ROOT).contains(word.toLowerCase(Locale.ROOT));}
         public boolean raid(){return is("011")||is("012")||is("013")||effect.trim().startsWith("[Raid]");}
     }
     public static final class Player {
         public final List<Card> cards=new ArrayList<>();
+        boolean ngnl;
+        List<String> extraDeck(){return ngnl?DeckData.EXTRA:Collections.emptyList();}
+        void repair(){
+            Set<Card> seen=Collections.newSetFromMap(new IdentityHashMap<>());
+            boolean removed=cards.removeIf(c->DeckData.extra(c)||!seen.add(c));
+            for(Card c:cards)if(!line(c.zone)&&(c.form!=0||c.elf)){
+                c.form=c.illusion=0;c.elf=c.masked=false;removed=true;
+            }
+            if(removed&&game!=null)game.blank.note("Extra Deck · referência inválida corrigida");
+        }
         public int turns,apCount;
         public boolean handSidelined,ownTurn;
         Consumer<Card> sidelined=c->{};
@@ -57,7 +68,7 @@ public final class MatchRules {
         int owner,spent; MatchRules game;
         boolean hasName(String name){for(Card x:cards)if(line(x.zone)&&x.isName(name))return true;return false;}
         public List<Card> in(Zone z) {
-            List<Card> result=new ArrayList<>();for(Card c:cards) if(c.zone==z){c.controller=this;if(c.original<0)c.original=owner;result.add(c);}return result;
+            List<Card> result=new ArrayList<>();for(Card c:cards) if(c.zone==z&&!DeckData.extra(c)){c.controller=this;if(c.original<0)c.original=owner;result.add(c);}return result;
         }
         public Card top(Zone z){List<Card> a=in(z);return a.isEmpty()?null:a.get(a.size()-1);}
         static boolean line(Zone z){return z==Zone.FRONT || z==Zone.ENERGY;}
@@ -91,6 +102,8 @@ public final class MatchRules {
             c.doubleUsed=false;c.doubleReactivated=false;c.attacksLeft=0;c.moved=false;c.conditional=false;
         }
         public void move(Card c,Zone z) {
+            if(DeckData.extra(c)){cards.remove(c);return;}
+            if(c.zone==Zone.AP&&z!=Zone.AP)return;
             if(c.is("019") && line(c.zone) && z!=c.zone && game!=null && !game.blank.siteRelease)return;
             if(c.tet() && c.zone==Zone.FRONT && z!=Zone.FRONT && game!=null && !game.blank.tetExit)return;
             if(c.original<0)c.original=owner;if(c.offer && z!=Zone.HAND && !line(z))c.offer=false;
@@ -133,6 +146,8 @@ public final class MatchRules {
             }else cards.add(c);
             // A base não é outro personagem derrotado. Só a carta de cima dispara When Sidelined.
             for(Card base:bases)base.controller.moves.moved(base.controller.owner,base,previous,Zone.SIDELINE,priorSlot,-1);
+            if(!fieldAfter){c.form=c.illusion=0;c.elf=c.masked=false;}
+            if(game!=null){for(Card base:bases)game.gifts.sidelined(base);if(z==Zone.SIDELINE&&previous!=z)game.gifts.sidelined(c);}
             if(previous!=z || c.bottomTransfer)moves.moved(owner,c,previous,z,priorSlot,nextSlot);
             if(sidelined)this.sidelined.accept(c);
         }
@@ -161,6 +176,8 @@ public final class MatchRules {
     public final Player[] p={new Player(),new Player()};
     public final Random random;
     final BlankRules blank=new BlankRules(this);
+    final ExeedLaw gifts=new ExeedLaw(this);
+    final ShunsuiRules shunsui=new ShunsuiRules(this);
     public final ResolutionQueue queue=new ResolutionQueue();
     public BiConsumer<Integer,Card> onSidelined=(owner,c)->{};
     public BiConsumer<Integer,Card> onLineMoved=(owner,c)->{};
@@ -168,6 +185,7 @@ public final class MatchRules {
     public Phase phase=Phase.MOVEMENT;
     public boolean extra,attacked,turnDrawn;
     public Card attacker;
+    BiConsumer<Card,Boolean> battleResult=(card,win)->{};
     public MatchRules(Random random){
         this.random=random;
         for(int i=0;i<2;i++){
@@ -177,6 +195,7 @@ public final class MatchRules {
                 if((from==Zone.FRONT || from==Zone.ENERGY) && (to==Zone.FRONT || to==Zone.ENERGY) && from!=to)
                     onLineMoved.accept(o,c);
                 onMove.moved(o,c,from,to,a,b);
+                if(from==Zone.ENERGY&&to==Zone.FRONT)gifts.advanced(o,c);
             };
         }
     }
@@ -189,7 +208,7 @@ public final class MatchRules {
     }
     public void shuffleDecks() {
         for(Player a:p) {
-            List<Card> deck=a.in(Zone.DECK);Collections.shuffle(deck,random);
+            a.repair();List<Card> deck=a.in(Zone.DECK);Collections.shuffle(deck,random);
             a.cards.removeAll(deck);a.cards.addAll(deck);
         }
     }
@@ -220,7 +239,7 @@ public final class MatchRules {
         for(Card c:a.in(Zone.REMOVAL)) { /* AP is stored separately outside the deck. */ }
         a.apCount=count;
         int index=0;for(Card c:a.in(Zone.AP)) c.rest=index++>=count;
-        if(!needsTurnDraw())turnDrawn=true;blank.start();
+        if(!needsTurnDraw())turnDrawn=true;shunsui.start();blank.start();
     }
     public boolean needsTurnDraw(){return !(turn==firstPlayer && p[turn].turns==1);}
     public boolean drawTurn() {
@@ -233,19 +252,27 @@ public final class MatchRules {
         if(winner>=0 || phase!=Phase.START || !turnDrawn || p[turn].ap()<1 || p[turn].in(Zone.DECK).isEmpty())return false;
         extra=true;p[turn].pay(1);if(p[turn].draw()==null)winner=1-turn;return true;
     }
+    public boolean moveStep(Card c,int preferredSlot) {
+        Player a=p[turn];
+        if(phase!=Phase.MOVEMENT || !shunsui.step(c) || !a.cards.contains(c) ||
+            c.zone!=Zone.FRONT || a.in(Zone.ENERGY).size()>=4 || !blank.allowed(turn,c,Zone.ENERGY))return false;
+        int slot=preferredSlot>=0 && preferredSlot<4 && a.at(Zone.ENERGY,preferredSlot)==null
+            ?preferredSlot:a.freeSlot(Zone.ENERGY,null);
+        boolean rest=c.rest;a.move(c,Zone.ENERGY);c.slot=slot;c.rest=rest;return true;
+    }
     public boolean moveForward(Card c) {
         return moveForward(c,-1);
     }
     public boolean moveForward(Card c,int preferredSlot) {
         Player a=p[turn];
-        if(!blank.allowed(turn,c,Zone.FRONT)||phase!=Phase.MOVEMENT || !a.cards.contains(c) || c.zone!=Zone.ENERGY || !c.character() || a.in(Zone.FRONT).size()>=4)return false;
+        if(shunsui.aizen(c)||!blank.allowed(turn,c,Zone.FRONT)||phase!=Phase.MOVEMENT || !a.cards.contains(c) || c.zone!=Zone.ENERGY || !c.character() || a.in(Zone.FRONT).size()>=4)return false;
         int slot=preferredSlot>=0 && preferredSlot<4 && a.at(Zone.FRONT,preferredSlot)==null
             ?preferredSlot:a.freeSlot(Zone.FRONT,null);
         boolean rest=c.rest;a.move(c,Zone.FRONT);c.slot=slot;c.rest=rest;return true;
     }
     public boolean moveForwardReplacing(Card c,Card old) {
         Player a=p[turn];
-        if(old==null||old.tet()||!blank.allowed(turn,c,Zone.FRONT)||phase!=Phase.MOVEMENT || !a.cards.contains(c) || c.zone!=Zone.ENERGY || !c.character() ||
+        if(shunsui.aizen(c)||old==null||old.tet()||!blank.allowed(turn,c,Zone.FRONT)||phase!=Phase.MOVEMENT || !a.cards.contains(c) || c.zone!=Zone.ENERGY || !c.character() ||
             a.in(Zone.FRONT).size()!=4 || !a.in(Zone.FRONT).contains(old))return false;
         int slot=a.slotOf(old);boolean rest=c.rest;a.move(old,Zone.REMOVAL);a.move(c,Zone.FRONT);c.slot=slot;c.rest=rest;return true;
     }
@@ -255,11 +282,11 @@ public final class MatchRules {
     public boolean canPlace(Card c,Zone z) {
         if(c.is("019")&&blank.site())return false;
         Player a=p[turn];
-        int required=c.energy;
+        int required=gifts.energy(turn,c);
         if(c.id.equals("official_bleach_083") && a.in(Zone.FRONT).isEmpty() && a.in(Zone.ENERGY).isEmpty())required=0;
-        if(phase!=Phase.MAIN||!a.cards.contains(c)||c.zone!=Zone.HAND||!blank.allowed(turn,c,z))return false;
+        if(phase!=Phase.MAIN||!a.cards.contains(c)||c.zone!=Zone.HAND||!blank.allowed(turn,c,z)||!shunsui.canPlace(turn,c,z))return false;
         if(blank.free(turn,c))return Player.line(z);
-        if(c.raid() || a.energy()<required || a.ap()<c.cost)return false;
+        if(c.raid() || a.energy()<required || a.ap()<gifts.cost(turn,c))return false;
         if(c.type.equals("Event"))return z==Zone.SIDELINE&&blank.eventAvailable(turn,c);
         if(z!=Zone.ENERGY && z!=Zone.FRONT)return false;
         if(c.type.equals("Site") && z!=Zone.ENERGY)return false;
@@ -272,10 +299,10 @@ public final class MatchRules {
         if(c.is("013"))return "Jibril precisa de Raid sobre uma Jibril em campo. Materialização exige uma oferta do rival ou a lealdade desta carta.";
         if(c.raid())return "Este personagem só pode entrar por Raid";
         Player a=p[turn];
-        int required=c.energy;
+        int required=gifts.energy(turn,c);
         if(c.id.equals("official_bleach_083") && a.in(Zone.FRONT).isEmpty() && a.in(Zone.ENERGY).isEmpty())required=0;
         if(a.energy()<required)return "Energia "+a.energy()+"/"+required+" na Energy Line";
-        if(a.ap()<c.cost)return "AP "+a.ap()+"/"+c.cost+" disponíveis";
+        if(a.ap()<gifts.cost(turn,c))return "AP "+a.ap()+"/"+gifts.cost(turn,c)+" disponíveis";
         return "";
     }
     /** A resting-cost ability that can supply the missing energy before a play. */
@@ -299,54 +326,55 @@ public final class MatchRules {
         if(line && (slot<0 || slot>=4 || (a.at(z,slot)!=null && a.at(z,slot)!=old)))
             slot=a.freeSlot(z,old);
         if(line && slot<0)return false;
+        if(!blank.free(turn,c))gifts.normal(turn);
         if(old!=null)a.move(old,Zone.REMOVAL);
         a.move(c,z);
         if(line)c.slot=slot;
-        c.rest=line && !c.id.equals("official_sao_108");
+        c.rest=line && !c.id.equals("official_sao_108") && !(shunsui.green(c)&&c.type.equals("Site"));
         return true;
     }
     public boolean play(Card c,Zone z) {
         if(!canPlay(c,z))return false;
-        Player a=p[turn];a.pay(blank.free(turn,c)?0:c.cost);a.move(c,z);
-        c.rest=(z==Zone.FRONT || z==Zone.ENERGY) && !c.id.equals("official_sao_108");
+        Player a=p[turn];a.pay(blank.free(turn,c)?0:gifts.cost(turn,c));if(!blank.free(turn,c))gifts.normal(turn);a.move(c,z);
+        c.rest=(z==Zone.FRONT || z==Zone.ENERGY) && !c.id.equals("official_sao_108") && !(shunsui.green(c)&&c.type.equals("Site"));
         return true;
     }
     public boolean replace(Card c,Zone z,Card old) {
         Player a=p[turn];
         if(!canPlace(c,z) || (z!=Zone.FRONT && z!=Zone.ENERGY) ||
             a.in(z).size()!=4 || old.zone!=z || !a.in(z).contains(old))return false;
-        if(old.tet()||old.is("019"))return false;a.pay(blank.free(turn,c)?0:c.cost);a.move(old,Zone.REMOVAL);a.move(c,z);
-        c.rest=!c.id.equals("official_sao_108");return true;
+        if(old.tet()||old.is("019"))return false;a.pay(blank.free(turn,c)?0:gifts.cost(turn,c));gifts.normal(turn);a.move(old,Zone.REMOVAL);a.move(c,z);
+        c.rest=!c.id.equals("official_sao_108") && !(shunsui.green(c)&&c.type.equals("Site"));return true;
     }
     public boolean raid(Card c,Card base,boolean front,boolean free) {
         return raidFor(turn,c,base,front,free);
     }
     public boolean raidFor(int owner,Card c,Card base,boolean front,boolean free) {
         Player a=p[owner];
-        if(blank.free(owner,c)||!blank.allowed(owner,c,front?Zone.FRONT:base.zone)||!c.raid() || (!free && (phase!=Phase.MAIN || c.zone!=Zone.HAND || a.ap()<c.cost))
-            || (!(free&&c.zone==Zone.MEMORY)&&a.energy()<c.energy) || !a.cards.contains(c) || !a.cards.contains(base)
+        if(blank.free(owner,c)||!blank.allowed(owner,c,front?Zone.FRONT:base.zone)||!c.raid() || (!free && (phase!=Phase.MAIN || c.zone!=Zone.HAND || a.ap()<gifts.cost(owner,c)))
+            || (!gifts.markedRaid&&!(free&&c.zone==Zone.MEMORY)&&a.energy()<gifts.energy(owner,c)) || !a.cards.contains(c) || !a.cards.contains(base)
             || !base.character() || base.raid() || !base.name.equals(c.name)
             || (base.zone!=Zone.FRONT && base.zone!=Zone.ENERGY))return false;
         if(front && base.zone==Zone.ENERGY && a.in(Zone.FRONT).size()>=4)return false;
-        if(!free)a.pay(c.cost);
+        if(!free){a.pay(gifts.cost(owner,c));gifts.normal(owner);}
         Zone z=front?Zone.FRONT:base.zone;
         int slot=z==base.zone?a.slotOf(base):a.freeSlot(z,null);
-        Zone from=c.zone;int prior=from==Zone.HAND?a.in(from).indexOf(c):from==Zone.LIFE?a.in(from).indexOf(c):c.slot;
+        Zone from=c.zone;int prior=c.bottomSource?-2:from==Zone.HAND?a.in(from).indexOf(c):from==Zone.LIFE?a.in(from).indexOf(c):c.slot;
         c.controller=a;if(c.original<0)c.original=owner;a.cards.remove(base);a.cards.remove(c);
+        if(base.elf){onOverlay.accept(base,false);base.elf=false;base.illusion=0;}
         c.under.add(base);c.under.addAll(base.under);base.under.clear();
         c.zone=z;c.slot=slot;c.rest=false;c.bonus=0;a.cards.add(c);a.moves.moved(owner,c,from,z,prior,slot);return true;
     }
     public boolean attack(Card c) {
         if(!blank.canAttack(c)||phase!=Phase.ATTACK || attacker!=null || !p[turn].cards.contains(c) || c.zone!=Zone.FRONT || c.rest || !c.character())return false;
-        c.rest=true;attacker=c;attacked=true;
+        c.controller=p[turn];c.rest=true;attacker=c;attacked=true;
         // Double Attack switches the character to active on its first attack.
         if(c.attacksLeft>0){c.attacksLeft--;c.rest=false;}
         return true;
     }
     public List<Card> blockers() {
         List<Card> b=new ArrayList<>();
-        for(Card c:p[1-turn].in(Zone.FRONT)) if(!c.rest && c.character() &&
-            !(attacker!=null && attacker.noHighBlock && c.power()>=4000))b.add(c);
+        for(Card c:blank.field(1-turn))if(gifts.block(c)&&!(attacker!=null&&attacker.noHighBlock&&c.power()>=4000))b.add(c);
         return blank.filterBlocks(b);
     }
     /** Returns a damaged life card, or null if the attack was blocked. */
@@ -354,30 +382,39 @@ public final class MatchRules {
         if(attacker==null)return null;
         Player defender=p[1-turn];Card damage=null;
         List<Card> defenders=blockers();
-        if(!defenders.isEmpty()&&blank.required(defenders.get(0))&&!defenders.contains(blocker))blocker=defenders.get(0);
-        if(blocker!=null && defenders.contains(blocker)) {
-            boolean beaten=blank.combat(attacker,blocker)>=blank.combat(blocker,attacker);
+        boolean challenge=blocker!=null&&gifts.direct==blocker;
+        if(!challenge&&!defenders.isEmpty()&&blank.required(defenders.get(0))&&!defenders.contains(blocker))blocker=defenders.get(0);
+        if(blocker!=null && (challenge||defenders.contains(blocker))) {
+            Card ally=gifts.partner;
+            boolean beaten=blank.combat(attacker,blocker)>=blank.combat(blocker,attacker)+(ally==null?0:blank.combat(ally,attacker));
+            battleResult.accept(blocker,beaten&&!blank.saved);
+            if(!challenge&&blocker.rest&&gifts.rank(blocker)==14)gifts.use(1-turn,14);
             blocker.rest=true;if(blocker.form==1)blocker.guard=-1;
-            if(blocker.has("[Double Block]") && !blocker.doubleUsed) {
+            if(!challenge&&gifts.rank(blocker)==5&&!gifts.used(1-turn,5)){blocker.rest=false;gifts.use(1-turn,5);}
+            else if(!challenge&&blocker.has("[Double Block]") && !blocker.doubleUsed) {
                 blocker.rest=false;blocker.doubleUsed=true;
             }
             if(beaten) {
-                if(!blank.saved) {blank.victory(attacker,true);blank.defeat(attacker,blocker);defender.move(blocker,Zone.SIDELINE);}
+                if(!blank.saved) {blank.victory(attacker,true);blank.defeat(attacker,blocker);gifts.remove(1-turn,blocker,Zone.SIDELINE,true);if(ally!=null)gifts.remove(1-turn,ally,Zone.SIDELINE,true);}
                 blank.saved=false;
-                if(attacker.impact) {
+                if(!challenge&&attacker.impact) {
                     damage=defender.top(Zone.LIFE);if(damage!=null)defender.move(damage,Zone.REVEAL);
                 }
             } else {
-                blank.victory(blocker,false);blank.defeat(blocker,attacker);
-                p[turn].move(attacker,Zone.SIDELINE);
+                if(ally!=null){blocker.rest=false;ally.rest=false;}
+                gifts.survive(1-turn,blocker);blank.victory(blocker,false);blank.defeat(blocker,attacker);
+                // O atacante já foi colocado em Rest ao declarar o ataque.
+                // Perder para um bloqueador de BP maior não o envia à Sideline.
             }
         } else if(!blank.waive) {
+            battleResult.accept(null,true);
             damage=defender.top(Zone.LIFE);
             if(damage!=null)defender.move(damage,Zone.REVEAL);
         }
 
         if(damage!=null&&damage.tet()){intervene(defender,damage);damage=null;}
-        blank.waive=false;attacker=null;return damage;
+        shunsui.afterAttack(turn,attacker);
+        gifts.direct=gifts.partner=null;blank.waive=false;attacker=null;return damage;
     }
     void intervene(Player defender,Card tet){
         Card replacement=defender.top(Zone.DECK);

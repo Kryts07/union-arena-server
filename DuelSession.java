@@ -40,6 +40,7 @@ public final class DuelSession {
     public DuelSession(int a,int b,long seed){
         engine=new OnlineEngine(a,b,seed);
         engine.game.onPublicReveal=revealed::add;
+        engine.game.battleResult=(target,result)->{block=engine.id(target);win=result;};
         engine.game.onShuffle=w->{
             Flight t=new Flight();t.revision=revision+1;t.owner=t.dest=w;t.from=t.to=DECK;
             t.kind=4;t.art="";t.uid=-1;staged.add(t);
@@ -51,6 +52,7 @@ public final class DuelSession {
     public int revision(){return revision;}
     public boolean ended(){return engine.game.winner>=0;}
     public synchronized void accept(int who,int rev,String kind,int... args){
+        for(Player player:engine.game.p)player.repair();
         if(revision!=rev||who<0||who>1)throw new IllegalArgumentException("Revisão");
         int min=0,max=0;
         switch(kind){
@@ -70,9 +72,7 @@ public final class DuelSession {
             if(kind.equals("RAID")&&(args[1]<0||args[1]>=engine.cards.size()||!Player.line(engine.card(args[1]).zone)))throw new IllegalArgumentException();
         }
         if(kind.equals("PICK")&&(args[0]<0||args[0]>=engine.labels.size()||engine.choosing!=who))throw new IllegalArgumentException();
-        int collision=-2;
-        if(kind.equals("PICK")&&engine.prompt.equals("Escolha quem bloqueia"))collision=engine.id(engine.pictures.get(args[0]));
-        if(collision>=0){Card a=engine.game.attacker,b=engine.card(collision);win=engine.game.blank.combat(a,b)>=engine.game.blank.combat(b,a);}
+        block=-2;win=false;
         staged.clear();revealed.clear();
         engine.apply(who,kind,args);
         for(Flight t:staged){
@@ -82,7 +82,7 @@ public final class DuelSession {
         }
         history.removeIf(t->t.revision<=revision-5);
         history.addAll(staged);staged.clear();
-        actor=who;action=kind;last=use?args[0]:-1;block=collision;revision++;
+        actor=who;action=kind;last=use?args[0]:-1;revision++;
     }
     private void writeCard(DataOutputStream out,Card c,int viewer)throws IOException{
         out.writeUTF(c.id);out.writeInt(c.uid);out.writeInt(c.original);
@@ -96,7 +96,7 @@ public final class DuelSession {
         out.writeInt(c.under.size());for(Card u:c.under)writeCard(out,u,viewer);
     }
     private static Card readCard(DataInputStream in,OnlineEngine r,Player p)throws IOException{
-        Card c=DeckData.make(in.readUTF());c.uid=in.readInt();c.original=in.readInt();c.controller=p;
+        Card c=DeckData.make(in.readUTF());if(DeckData.extra(c))throw new IOException("EX fora da zona");c.uid=in.readInt();c.original=in.readInt();c.controller=p;
         c.zone=Zone.values()[in.readByte()];c.slot=in.readInt();c.lifeOriginSlot=in.readInt();
         int bp=in.readInt();c.elf=bp>=0;c.illusion=Math.max(0,bp);c.masked=c.elf&&p.owner!=r.viewer;c.bonus=in.readInt();c.attacksLeft=in.readInt();c.form=in.readInt();c.interest=in.readInt();
         c.rank=in.readInt();c.expires=in.readInt();c.loyal=in.readInt();c.guard=in.readInt();
@@ -113,6 +113,7 @@ public final class DuelSession {
     public synchronized String view(int viewer){
         try{
             OnlineEngine r=engine;MatchRules g=r.game;BlankRules b=g.blank;
+            for(Player player:g.p)player.repair();
             ByteArrayOutputStream raw=new ByteArrayOutputStream();DataOutputStream out=new DataOutputStream(raw);
             out.writeInt(revision);out.writeUTF(action);out.writeInt(actor);out.writeInt(last);out.writeInt(block);out.writeBoolean(block>=0&&win);
             out.writeInt(g.turn);out.writeInt(g.firstPlayer);out.writeInt(g.winner);out.writeByte(g.phase.ordinal());
@@ -147,6 +148,13 @@ public final class DuelSession {
             }
             out.writeInt(history.size());
             for(Flight t:history)t.write(out,viewer);
+            for(Player a:g.p){
+                out.writeBoolean(a.ngnl);
+                ExeedLaw.Marker mark=g.gifts.marks[a.owner];out.writeBoolean(mark!=null);
+                if(mark!=null){out.writeByte(mark.zone.ordinal());out.writeInt(mark.slot);out.writeInt(mark.race);}
+            }
+            List<Card> bottom=g.p[viewer].in(DECK);
+            out.writeUTF(g.gifts.has(viewer,FRONT,13)&&!bottom.isEmpty()?bottom.get(0).id:"");
             out.flush();return Base64.getEncoder().encodeToString(raw.toByteArray());
         }catch(IOException ex){throw new IllegalStateException(ex);}
     }
@@ -194,6 +202,13 @@ public final class DuelSession {
                     m.anchor=in.readInt();b.memory[a.owner]=m;
                 }
                 for(int n=in.readInt();n>0;n--)flights.add(new Flight(in));
+                if(in.available()>0){
+                    for(Player a:g.p){
+                        a.ngnl=in.readBoolean();
+                        if(in.readBoolean())g.gifts.marks[a.owner]=new ExeedLaw.Marker(Zone.values()[in.readUnsignedByte()],in.readInt(),in.readInt());
+                    }
+                    g.gifts.oracle[viewer]=in.readUTF();
+                }
             }
         }
     }

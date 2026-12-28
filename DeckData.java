@@ -3,10 +3,21 @@ import java.util.*;
 import static com.unionarena.sandbox.MatchRules.*;
 // Gerado por tools/import-blank.cjs para o app e para o servidor.
 final class DeckData {
- static final String[] names={"Sword Art Online","BLEACH","No Game No Life"};
+static final String[] names={"Sword Art Online","BLEACH — Ichigo & Rukia","No Game No Life","Bleach — Shunsui & Aizen"};
  static final String[] races={"","Old Deus","Phantasma","Elemental","Dragonia","Gigant","Flügel","Elf","Dwarf","Fairy","Ex-Machina","Demonia","Dhampir","Lunamana","Werebeast","Siren","Imanity"};
  static final Set<String> plain=new HashSet<>(Arrays.asList("official_sao_063","official_sao_065","official_sao_108","official_sao_109","official_sao_AP01","official_bleach_034","official_bleach_036","official_bleach_037","official_bleach_039","official_bleach_040","official_bleach_041","official_bleach_064","official_bleach_066","official_bleach_103","official_bleach_104","official_bleach_050","official_bleach_082","official_bleach_AP01","NGNL01-017","NGNL01-018","NGNL01-019","NGNL01-021","NGNL01-023","NGNL01-AP01","NGNL01-013D","NGNL01-019EX"));
- static Card make(String id){
+static final List<String> EXTRA=Collections.unmodifiableList(Arrays.asList("NGNL01-013A","NGNL01-013B","NGNL01-013C","NGNL01-013D","NGNL01-006A","NGNL01-019EX"));
+ static boolean extra(String id){
+    return id!=null&&id.startsWith("NGNL01-")&&(EXTRA.contains(id)||id.startsWith("NGNL01-019EX"));
+ }
+ static boolean extra(Card c){return extra(c.id)||c.type.startsWith("EX");}
+ static List<Card> legalList(List<Card> supplied){
+    if(supplied.stream().noneMatch(DeckData::extra))return supplied;
+    if(supplied.stream().anyMatch(c->c.blank()&&!extra(c)))return deck(2);
+    List<Card> clean=new ArrayList<>(supplied);clean.removeIf(DeckData::extra);return clean;
+ }
+static Card make(String id){
+ if(ShunsuiDeck.owns(id))return ShunsuiDeck.make(id);
  switch(id){
  case "official_sao_036":return new Card(id,"Asuna","Character",2,1,3000,1,"[Once Per Turn] When this character moves outside of your movement phase, it gains 1000 BP until the end of the turn.","-");
  case "official_sao_038":return new Card(id,"Agil","Character",1,1,2500,1,"[Double Block] (When this character blocks for the first time this turn, switch it to active.)","-");
@@ -63,8 +74,8 @@ final class DeckData {
  case "NGNL01-016":return new Card(id,"Sora & Shiro","Character",5,1,4000,1,"【Raid Duplo】Se <Sora> e <Shiro> estiverem em Raid na sua Front Line, envie ambos à Sideline para jogar esta carta em Active na Front Line, sem requisito de energia ou gasto de AP.\n【Condição Especial】A invocação normal exige que não haja <Sora> ou <Shiro> na sua Front Line. Enquanto esta carta estiver em campo, nenhum deles pode entrar na sua Front Line.\n【Ao Atacar】【1x por turno — Xeque-Mate Psicológico】Preveja em segredo se o adversário bloqueará. Revele após a decisão. Acertou: compre 1 carta. Errou: o adversário compra 1.\n【Fase Principal】【1x por turno — Sacrifício da Rainha】Envie 1 personagem da sua Front Line à Sideline. Jogue até 1 personagem da mão de custo de energia igual ou menor, sem gastar AP e respeitando a energia exigida.\n【Durante a Batalha】【1x por partida — Derrota Calculada】Se esta carta fosse sair de campo por perder contra BP superior, você pode enviar 3 cartas do topo do deck à Sideline. O adversário compra 3 e esta carta permanece em campo.\n【1x por partida — Tudo Conforme o Planejado】Ao errar Xeque-Mate Psicológico, você pode adicionar até 2 cartas da sua Sideline à mão, exceto The Third Possibility, em vez de o adversário comprar 1 carta.\n【Sua Magia Não Funciona】Quando um efeito de personagem ou Evento adversário escolher um personagem seu, inclusive Kūhaku, você pode enviar cartas da mão à Sideline para anulá-lo. O custo começa em 1, aumenta em 1 por anulação bem-sucedida e volta a 1 no início de cada turno.","-");
  case "NGNL01-017":return new Card(id,"Checkmate","Event",4,1,0,0,"Escolha 1 personagem adversário na Front Line. O adversário pode enviar outro personagem próprio de BP igual ou superior à Sideline para evitar essa remoção. Caso contrário, envie o personagem escolhido à Sideline.","[Special] Escolha 1 personagem adversário da Front Line e envie-o à Sideline.");
  case "NGNL01-018":return new Card(id,"Blank Never Gives Up","Event",3,1,0,0,"Adicione à sua mão até 1 personagem <Sora> e até 1 personagem <Shiro> da sua Sideline.","[Final] Se você tiver 0 cartas na Life Line, coloque a carta do topo do seu deck na Life Line.");
- case "NGNL01-019":return new Card(id,"Disboard — Os 16 Exceed","Site",3,1,0,1,"【Hierarquia Exeed】Todas as cartas e efeitos seguem a hierarquia. Tet não possui Exeed. Disboard só pode ser removido por efeito válido do vencedor dos Desafios Divinos de Tet.\n【Autoridade das Raças】Uma origem inferior por 1 ou 2 posições paga uma carta adicional da mão ao fundo por alvo superior. Com diferença de 3 ou mais, não pode removê-lo, reduzir seu BP ou colocá-lo em Rest. Eventos nocivos escolhem um conjurador próprio, exceto Tet, ou assumem Exeed 16.\n【A Humanidade Não se Curva】Imanity nativos recebem +1000 BP por cada 3 posições completas de diferença contra um superior. Uma vez por turno, ao derrotar um superior, podem consultar as últimas 3 cartas e adicionar até 1 à mão, exceto Tet.\n【Os Verdadeiros Exceed】Seus nativos Exeed 2–7 recebem +1000 BP em batalha contra externos inferiores.\n【Toda Peça Tem Seu Destino】【Principal · 1x por turno】Escolha um nativo próprio, exceto Tet. Consulte as últimas 2, 3 ou 4 cartas conforme seu Exeed. Troque uma carta da mão ou outro personagem próprio em campo por uma carta consultada. A oferecida vai ao fundo. Um personagem recebido pode entrar em Rest na posição liberada, respeitando energia e condições, sem AP.", "-");
- case "NGNL01-019EX":return new Card(id,"Hierarquia dos 16 Exceed","EX Reference",0,0,0,0,"Menor número = Rank superior. Personagens NGNL mantêm seu Rank racial. Outras coleções usam BP base impresso, sem bônus. Externos em Raid sobem 1 Rank, limitado ao Rank 2. Tet não possui Rank. Os efeitos de Disboard não se aplicam a ele. Consulte enquanto Disboard estiver em campo.","-");
+ case "NGNL01-019":return new Card(id,"Disboard — Os 16 Exceed","Site",3,1,0,1,"【Hierarquia Exeed】As leis valem para ambos. Tet não possui Exeed. Somente um vencedor dos Desafios Divinos pode remover Disboard por efeito válido.\n【As Dádivas dos 16 Exceed】Nativos possuem Dádivas desde o início. Externos só as recebem enquanto Disboard estiver em campo.\n【Toda Peça Tem Seu Destino】【Fase Principal · 1x por turno】Somente o controlador escolhe um aliado classificado e consulta 2, 3 ou 4 cartas do fundo. Troque uma delas por uma da mão ou outro personagem em campo. A carta oferecida vai ao fundo. Na troca de campo, um personagem pode entrar em Rest na posição liberada sem AP, respeitando a energia e as condições. Tet não participa.\n【Nenhuma Peça é Esquecida】【1x por partida】Marque a posição de um nativo removido por batalha ou efeito adversário. No início do seu próximo turno, se livre, consulte 3 do fundo e invoque ali um personagem da mesma raça original em Rest sem AP ou energia. Raid válido entra Active com sua base.", "-");
+ case "NGNL01-019EX":return new Card(id,"Hierarquia dos 16 Exceed","EX Reference",0,0,0,0,"Consulte a classificação por energia original e Raid, seguida das Dádivas dos Exeed 1 a 16. Tet está acima da hierarquia.","-");
  case "NGNL01-021":return new Card(id,"The Third Possibility","Event",4,1,0,0,"Se houver um 《Sora》 em Raid e uma 《Shiro》 em Raid no seu campo, você escolhe; caso contrário, o adversário escolhe entre Cara, Coroa ou Terceira Face.\nCara: retire 1 personagem da Front Line adversária de campo.\nCoroa: compre 2 cartas.\nTerceira Face: role um dado de 6 faces. Sem a dupla Raid: 1–2, o adversário dá +2000 BP a 1 personagem da Front Line dele neste turno; 3–4, envie 2 cartas do seu campo para a Sideline; 5–6, recupere 1 Sora e 1 Shiro da sua Sideline para a mão. Com a dupla Raid: 1–2, no próximo turno adversário todos os AP dele ficam em Rest e não podem ser ativados; 3–4, retire até 3 cartas do campo adversário à sua escolha; 5–6, escolha entre adicionar até 2 cartas do topo do seu deck à Life Area viradas para baixo (máximo 7) ou jogar até 2 personagens da sua Sideline sem pagar AP, respeitando seus requisitos de energia.","[Draw] Compre 1 carta.");
  case "NGNL01-023":return new Card(id,"Decreto Exceed","Event",2,1,0,0,"Escolha 1 personagem de qualquer campo e declare um Rank de 2 a 16. Até o início do seu próximo turno, esse personagem assume o Rank declarado. Este efeito não se aplica a Tet.\n【A Curiosidade dos Flügel】Se atribuir o Rank 6 ou 7 a um personagem adversário, procure até 1 <Jibril> no seu deck, revele-a, embaralhe o restante e coloque-a no topo.","-");
  case "NGNL01-AP01":return new Card(id,"Shiro","Action Point",0,0,0,0,"","-");
@@ -91,7 +102,7 @@ final class DeckData {
  case "NGNL01-016":return "blank/NGNL01-016.png";
  case "NGNL01-017":return "blank/NGNL01-017.png";
  case "NGNL01-018":return "blank/NGNL01-018.png";
- case "NGNL01-019":return "blank/NGNL01-019.png";
+ case "NGNL01-019":return "blank/NGNL01-019.jpg";
  case "NGNL01-021":return "blank/NGNL01-021.png";
  case "NGNL01-023":return "blank/NGNL01-023.png";
  case "NGNL01-AP01":return "blank/NGNL01-AP01.png";
@@ -99,10 +110,11 @@ final class DeckData {
  case "NGNL01-013B":return "blank/NGNL01-013B.png";
  case "NGNL01-013C":return "blank/NGNL01-013C.png";
  case "NGNL01-013D":return "blank/NGNL01-013D.png";
- case "NGNL01-019EX":return "blank/NGNL01-019EX.png";
+ case "NGNL01-019EX":case "NGNL01-019EX-2":case "NGNL01-019EX-3":return "blank/"+id+".jpg";
  default:return "cards/"+id+".png";
  }}
- static List<Card> deck(int index){
+static List<Card> deck(int index){
+ if(index==3)return ShunsuiDeck.deck();
  List<Card> a=new ArrayList<>();
  switch(index){
  case 0:

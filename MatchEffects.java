@@ -15,7 +15,7 @@ final class MatchEffects {
     final Decisions ui;
     final MatchRules g;
     MatchEffects(Decisions ui,MatchRules g){
-        this.ui=ui;this.g=g;g.blank.e=this;
+        this.ui=ui;this.g=g;g.blank.e=this;g.shunsui.e=this;
         g.onLineMoved=this::moved;
         g.onSidelined=(who,c)->{
             if(!g.blank.silence[who]&&(c.id.equals("official_sao_105") || c.id.equals("official_bleach_051")))
@@ -27,6 +27,7 @@ final class MatchEffects {
     }
     boolean bot(int who){return ui.automated(who);}
     void enqueuePlay(int who,Card c,Card base) {
+        g.shunsui.played(who,c);g.gifts.entry(who,c);
         g.queue.add(who,c.name+" · Played",done->play(who,c,base!=null,done));
         if(base!=null && base.id.equals("official_bleach_083"))
             g.queue.add(who,base.name+" · Raid",done->raidedBase(who,base,c,done));
@@ -43,13 +44,18 @@ final class MatchEffects {
         });
     }
     void enqueueAttack(int who,Card c) {
+        g.shunsui.attack(who,c);
         if(!g.blank.silence[who]&&c.id.equals("official_bleach_103"))
-            g.queue.add(who,c.name+" · When Attacking",done->{c.bonus+=1000;done.run();});
+            g.queue.add(who,c.name+" · When Attacking",done->{g.gifts.buff(c,1000);done.run();});
     }
     void enqueueMain(int who,Card c) {
         g.queue.add(who,c.name+" · Activate: Main",done->main(who,c,done));
     }
     boolean canActivate(int who,Card c) {
+        return g.gifts.canCast(who,c)||ownAbility(who,c);
+    }
+    boolean ownAbility(int who,Card c){
+        if(g.shunsui.green(c))return g.shunsui.canActivate(who,c);
         if(c.blank())return !g.blank.actions(who,c).isEmpty();
         if(g.turn!=who || g.attacker!=null || c.character()&&g.blank.silence[who] || !field(who).contains(c))return false;
         if(c.id.equals("official_sao_104"))
@@ -114,11 +120,11 @@ final class MatchEffects {
     void discard(int who,int n,Runnable done) {
         if(n<=0 || g.p[who].in(Zone.HAND).isEmpty()){done.run();return;}
         choose(who,"Coloque uma carta da mão na Sideline",g.p[who].in(Zone.HAND),false,c->{
-            if(c!=null)g.p[who].move(c,Zone.SIDELINE);discard(who,n-1,done);
+            if(c==null){done.run();return;}g.gifts.discard(who,c,()->discard(who,n-1,done));
         });
     }
     void buff(int who,int amount,Runnable done) {
-        choose(who,"Escolha quem aumentar o BP (+"+amount+")",characters(who),true,c->{if(c!=null)c.bonus+=amount;done.run();});
+        choose(who,"Escolha quem aumentar o BP (+"+amount+")",characters(who),true,c->{if(c!=null)g.gifts.buff(c,amount);done.run();});
     }
     void readyAp(int who,int n) {
         if(g.blank.noAp[who])return;
@@ -154,6 +160,7 @@ final class MatchEffects {
     void play(int who,Card c,boolean raided,Runnable done) {
         if(g.blank.silence[who]&&c.character()&&!c.is("013")){done.run();return;}
         if(c.blank()){g.blank.play(who,c,done);return;}
+        if(g.shunsui.green(c)){g.shunsui.play(who,c,done);return;}
         String id=c.id;
         switch(id) {
             case "official_sao_042":
@@ -164,7 +171,7 @@ final class MatchEffects {
             }
             case "official_sao_047": {
                 List<Card> targets=characters(who);targets.remove(c);
-                choose(who,"Escolha quem aumentar o BP (+1000)",targets,true,x->{if(x!=null)x.bonus+=1000;done.run();});return;
+                choose(who,"Escolha quem aumentar o BP (+1000)",targets,true,x->{if(x!=null)g.gifts.buff(x,1000);done.run();});return;
             }
             case "official_sao_063":case "official_bleach_066":readyAp(who,2);done.run();return;
             case "official_sao_065":case "official_bleach_064": {
@@ -236,7 +243,7 @@ final class MatchEffects {
         if(c.id.equals("official_sao_036") || c.id.equals("official_sao_101")) {
             c.moved=true;
             g.queue.add(who,c.name+" · Movement",done->{
-                c.bonus+=1000;if(c.id.equals("official_sao_101"))c.impact=true;done.run();
+                g.gifts.buff(c,1000);if(c.id.equals("official_sao_101"))c.impact=true;done.run();
             });
         }
     }
@@ -281,7 +288,18 @@ final class MatchEffects {
         });
     }
     void main(int who,Card c,Runnable done) {
+        if(!c.blank()&&g.gifts.canCast(who,c)){
+            if(ownAbility(who,c))g.blank.opt(who,"Escolha a habilidade de "+c.name,i->{
+                if(i==0)ownMain(who,c,done);else g.gifts.cast(who,done);
+            },"Efeito do personagem","Arquivo Proibido");
+            else g.gifts.cast(who,done);
+            return;
+        }
+        ownMain(who,c,done);
+    }
+    void ownMain(int who,Card c,Runnable done){
         if(c.blank()){g.blank.main(who,c,done);return;}
+        if(g.shunsui.green(c)){g.shunsui.main(who,c,done);return;}
         if(c.id.equals("official_sao_104") && canActivate(who,c)){
             // Optional table rule: one extra reactivation per turn while Asuna is present.
             c.doubleReactivated=true;c.attacksLeft=1;done.run();return;
@@ -305,6 +323,7 @@ final class MatchEffects {
         done.run();
     }
     void trigger(int who,Card c,Runnable done) {
+        if(g.shunsui.green(c)&&c.trigger.startsWith("[COLOR]")){g.shunsui.color(who,c,done);return;}
         if(c.tet()&&c.zone==Zone.REVEAL){g.intervene(g.p[who],c);done.run();return;}
         if(c.is("013")){g.blank.give(who,1-who,c);done.run();return;}
         if(c.is("006")||c.is("007")){g.blank.getPair(who,c,done);return;}
@@ -313,7 +332,7 @@ final class MatchEffects {
         else if(t.startsWith("[RAID]")) {
             List<Card> bases=characters(who);
             bases.removeIf(x->!x.name.equals(c.name) || x.raid()||!g.blank.allowed(who,c,x.zone));
-            if(g.p[who].energy()<c.energy || bases.isEmpty()) {g.p[who].move(c,Zone.HAND);done.run();return;}
+            if(g.p[who].energy()<g.gifts.energy(who,c) || bases.isEmpty()) {g.p[who].move(c,Zone.HAND);done.run();return;}
             ui.effectOption(who,"Trigger Raid",new String[]{"Adicionar à mão","Realizar Raid"},i->{
                 if(i==0){g.p[who].move(c,Zone.HAND);done.run();return;}
                 choose(who,"Escolha a base do Raid",bases,false,base->{
@@ -325,7 +344,7 @@ final class MatchEffects {
         }
         else if(t.startsWith("[DRAW]")) {draw(who,1);done.run();}
         else if(t.startsWith("[ACTIVE]")) {
-            choose(who,"Ative um personagem",characters(who),false,x->{if(x!=null){x.rest=false;x.bonus+=3000;}done.run();});
+            choose(who,"Ative um personagem",characters(who),false,x->{if(x!=null){x.rest=false;g.gifts.buff(x,3000);}done.run();});
         } else if(t.startsWith("[SPECIAL]")) {
             g.blank.hostile(who,c,"Envie personagem adversário à Sideline",Integer.MAX_VALUE,false,0,done);
         } else if(t.startsWith("[COLOR]")) {

@@ -24,7 +24,8 @@ final class OnlineEngine implements MatchEffects.Decisions, ResolutionQueue.Orde
     OnlineEngine(List<Card> first,List<Card> second,long seed,Set<String> noAffinity) {
         this.noAffinity=noAffinity;
         game=new MatchRules(new Random(seed));effects=new MatchEffects(this,game);
-        for(int owner=0;owner<2;owner++) for(Card c:owner==0?first:second) {
+        for(int owner=0;owner<2;owner++) for(Card c:DeckData.legalList(owner==0?first:second)) {
+            if(c.blank())game.p[owner].ngnl=true;
             c.uid=cards.size();c.controller=game.p[owner];c.original=owner;ids.put(c,cards.size());cards.add(c);game.p[owner].cards.add(c);
         }
         game.shuffleDecks();game.placeLife();game.prepareOpeningAp();game.dealOpeningHands();
@@ -69,9 +70,13 @@ final class OnlineEngine implements MatchEffects.Decisions, ResolutionQueue.Orde
     }
     void drain(Runnable done){game.queue.drain(game.turn,this,done);}
     void drain(){drain(()->{});}
+    void between(){
+        if(answer!=null||game.attacker!=null||game.winner>=0||game.queue.busy())return;
+        game.gifts.window(game.turn,()->drain(()->game.gifts.window(1-game.turn,this::drain)));
+    }
     void afterAttack(Card blocker) {
         int defender=1-game.turn;
-        game.blank.beforeBlock(blocker,()->resolveBlock(blocker,defender));
+        game.gifts.together(defender,blocker,()->game.blank.beforeBlock(blocker,()->resolveBlock(blocker,defender)));
     }
     void resolveBlock(Card blocker,int defender){
         Card damage=game.resolveAttack(blocker);
@@ -126,7 +131,7 @@ final class OnlineEngine implements MatchEffects.Decisions, ResolutionQueue.Orde
             require(type.equals("PICK") && actor==choosing && a.length==1 && a[0]>=0 && a[0]<labels.size());
             IntConsumer next=answer;answer=null;choosing=-1;prompt="";
             labels=Collections.emptyList();pictures=Collections.emptyList();
-            next.accept(a[0]);changed.run();return;
+            next.accept(a[0]);between();changed.run();return;
         }
         require(actor==game.turn);
         switch(type) {
@@ -142,7 +147,7 @@ final class OnlineEngine implements MatchEffects.Decisions, ResolutionQueue.Orde
             case "PLAY": {
                 Card c=card(a[0]);Zone z=Zone.valueOf(a[1]==0?"FRONT":a[1]==1?"ENERGY":"SIDELINE");
                 Card old=a.length>2?card(a[2]):null;
-                int payment=game.blank.free(actor,c)?0:c.cost;
+                int payment=game.blank.free(actor,c)?0:game.gifts.cost(actor,c);
                 require(game.stagePlay(c,z,old,a.length>3?a[3]:-1));
                 payPlay(actor,c,payment,()->{effects.enqueuePlay(actor,c,null);drain();});break;
             }
@@ -152,7 +157,8 @@ final class OnlineEngine implements MatchEffects.Decisions, ResolutionQueue.Orde
             }
             case "MOVE": {
                 Card c=card(a[0]);
-                require(a.length>2 && a[2]>=0?game.moveForwardReplacing(c,card(a[2])):game.moveForward(c,a.length>1?a[1]:-1));
+                if(a.length>1&&a[1]>=4&&a[1]<8)require(game.moveStep(c,a[1]-4));
+                else require(a.length>2 && a[2]>=0?game.moveForwardReplacing(c,card(a[2])):game.moveForward(c,a.length>1?a[1]:-1));
                 drain();break;
             }
             case "EFFECT": {
@@ -160,14 +166,15 @@ final class OnlineEngine implements MatchEffects.Decisions, ResolutionQueue.Orde
             }
             case "RAID": {
                 Card c=card(a[0]),base=card(a[1]);require(base!=null&&game.p[actor].cards.contains(base));
-                require(game.phase==Phase.MAIN && c.zone==Zone.HAND && game.p[actor].ap()>=c.cost && game.raid(c,base,false,true));
-                payPlay(actor,c,c.cost,()->effects.raidPosition(actor,c,base,()->{effects.enqueuePlay(actor,c,base);drain();}));break;
+                int payment=game.gifts.cost(actor,c);
+                require(game.phase==Phase.MAIN && c.zone==Zone.HAND && game.p[actor].ap()>=payment && game.raid(c,base,false,true));
+                game.gifts.normal(actor);payPlay(actor,c,payment,()->effects.raidPosition(actor,c,base,()->{effects.enqueuePlay(actor,c,base);drain();}));break;
             }
             case "ATTACK": {
-                Card c=card(a[0]);require(game.attack(c));effects.enqueueAttack(actor,c);drain(()->game.blank.attack(actor,c,()->game.blank.nextMove(1-actor,this::blockChoice)));break;
+                Card c=card(a[0]);require(game.attack(c));effects.enqueueAttack(actor,c);drain(()->game.blank.attack(actor,c,()->game.gifts.challenge(actor,c,()->game.blank.nextMove(1-actor,this::blockChoice),this::afterAttack)));break;
             }
             default:throw new IllegalArgumentException("Ação desconhecida");
         }
-        changed.run();
+        between();changed.run();
     }
 }

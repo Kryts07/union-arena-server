@@ -75,7 +75,7 @@ final class BotStrategy {
             if(s>bestScore){bestScore=s;best=new Action(Kind.ACTIVATE,c,null,null);}
         }
         for(Card c:p.in(Zone.HAND)) {
-            if(c.raid()&&!g.blank.free(who,c) && p.energy()>=c.energy && p.ap()>=c.cost) {
+            if(c.raid()&&!g.blank.free(who,c) && p.energy()>=g.gifts.energy(who,c) && p.ap()>=g.gifts.cost(who,c)) {
                 for(Card base:effects.characters(who)) if(!base.raid()&&g.blank.allowed(who,c,base.zone) && base.name.equals(c.name)) {
                     double s=5+board(c)-board(base)*.4;
                     if(s>bestScore){bestScore=s;best=new Action(Kind.RAID,c,null,base);}
@@ -91,7 +91,7 @@ final class BotStrategy {
                 }
                 Card old=null;
                 if(z!=Zone.SIDELINE && p.in(z).size()>=4) {
-                    for(Card x:p.in(z))if(!x.tet()&&(old==null || board(x)<board(old)))old=x;
+                    for(Card x:p.in(z))if(!x.tet()&&!x.is("019")&&(old==null || board(x)<board(old)))old=x;
                     if(old==null)continue;else s-=board(old)+1;
                 }
                 if(s>bestScore){bestScore=s;best=new Action(old==null?Kind.PLAY:Kind.REPLACE,c,z,old);}

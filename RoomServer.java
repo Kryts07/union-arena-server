@@ -67,7 +67,7 @@ public final class RoomServer {
         for(int i=0;i<r.names.size();i++)j.add(profile(r,i));return j.toString();
     }
     static String listRooms(long now,int rules) {
-        StringJoiner j=new StringJoiner(",","{\"rules\":702,\"privateRules\":807,\"lobbyRules\":1070,\"rooms\":[","]}");
+        StringJoiner j=new StringJoiner(",","{\"rules\":702,\"privateRules\":807,\"lobbyRules\":1070,\"shunsuiRules\":1071,\"exeedRules\":1340,\"rooms\":[","]}");
         for(var e:rooms.entrySet()) {
             Room r=e.getValue();
             if(r.rules==rules && r.listed && r.tokens.size()==1 && now-r.updated<600000)
@@ -82,7 +82,7 @@ public final class RoomServer {
         if(path.equals("/list"))return listRooms(now,Integer.parseInt(d.getOrDefault("rules","0")));
         if(path.equals("/create")) {
             int deck=Integer.parseInt(d.getOrDefault("deck","-1"));
-            if(deck<0 || deck>(("807".equals(d.get("rules"))||"1070".equals(d.get("rules")))?2:1) || rooms.size()>=500)return error("Deck invalido ou salas ocupadas");
+            if(deck<0 || deck>(("1071".equals(d.get("rules"))||"1340".equals(d.get("rules")))?3:("807".equals(d.get("rules"))||"1070".equals(d.get("rules")))?2:1) || rooms.size()>=500)return error("Deck invalido ou salas ocupadas");
             String code;do{code=code();}while(rooms.containsKey(code));
             Room r=new Room();String token=token();r.tokens.add(token);r.decks.add(deck);r.names.add(name(d));r.avatars.add(avatar(d));r.listed="1".equals(d.get("listed"));r.rules=Integer.parseInt(d.getOrDefault("rules","0"));rooms.put(code,r);
             return "{\"code\":\""+code+"\",\"token\":\""+token+"\",\"seat\":0}";
@@ -91,20 +91,20 @@ public final class RoomServer {
         Room r=rooms.get(code);if(r==null)return error("Sala nao encontrada");
         if(path.equals("/join")) {
             int deck=Integer.parseInt(d.getOrDefault("deck","-1"));
-            if(r.rules!=Integer.parseInt(d.getOrDefault("rules","0")) || deck<0 || deck>(("807".equals(d.get("rules"))||"1070".equals(d.get("rules")))?2:1) || r.tokens.size()!=1)return error("Sala cheia ou deck invalido");
+            if(r.rules!=Integer.parseInt(d.getOrDefault("rules","0")) || deck<0 || deck>(("1071".equals(d.get("rules"))||"1340".equals(d.get("rules")))?3:("807".equals(d.get("rules"))||"1070".equals(d.get("rules")))?2:1) || r.tokens.size()!=1)return error("Sala cheia ou deck invalido");
             String token=token();r.tokens.add(token);r.decks.add(deck);r.names.add(name(d));r.avatars.add(avatar(d));r.updated=now;
-            if(r.rules==807||r.rules==1070)r.duel=new DuelSession(r.decks.get(0),deck,random.nextLong());
+            if(r.rules==807||r.rules==1070||r.rules==1071||r.rules==1340)r.duel=new DuelSession(r.decks.get(0),deck,random.nextLong());
             return "{\"code\":\""+code+"\",\"token\":\""+token+"\",\"seat\":1}";
         }
         int seat=r.tokens.indexOf(d.get("token"));if(seat<0)return error("Sessao invalida");
-        if(path.equals("/leave") && (r.tokens.size()==1 || r.rules==1070)){rooms.remove(code);return "{\"ok\":true}";}
+        if(path.equals("/leave") && (r.tokens.size()==1 || r.rules==1070 || r.rules==1071||r.rules==1340)){rooms.remove(code);return "{\"ok\":true}";}
         r.updated=now;
         int after=Integer.parseInt(d.getOrDefault("after","0"));
-        if(r.rules==1070 && path.equals("/confirm")) {
+        if((r.rules==1070||r.rules==1071||r.rules==1340) && path.equals("/confirm")) {
             if(r.tokens.size()!=2)return error("Aguardando jogador");
             r.confirmed[seat]=true;return "{\"ok\":true}";
         }
-        if(r.rules==1070 && r.tokens.size()==2 && !(r.confirmed[0]&&r.confirmed[1])) {
+        if((r.rules==1070||r.rules==1071||r.rules==1340) && r.tokens.size()==2 && !(r.confirmed[0]&&r.confirmed[1])) {
             if(path.equals("/poll"))return "{\"ready\":false,\"preview\":true,\"decks\":"+r.decks+
                 ",\"confirmed\":"+Arrays.toString(r.confirmed)+",\"profiles\":"+profiles(r)+"}";
             return error("Aguardando confirmacao");

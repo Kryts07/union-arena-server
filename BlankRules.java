@@ -11,7 +11,7 @@ final class BlankRules {
     final Player[] p;
     MatchEffects e;
     boolean left,tetExit,saved;
-    final boolean[] noAp=new boolean[2],silence=new boolean[2],lockNext=new boolean[2],muteNext=new boolean[2],drew=new boolean[2];
+    final boolean[] noAp=new boolean[2],silence=new boolean[2],lockNext=new boolean[2],muteNext=new boolean[2];
     final Set<String> used=new HashSet<>();
     final List<String> log=new ArrayList<>();
     final List<Card> shown=new ArrayList<>();
@@ -56,6 +56,7 @@ final class BlankRules {
             filter(front(w),x->x.isName("Sora")||x.isName("Shiro")).size()==2;
     }
     boolean allowed(int w,Card c,Zone z){
+        if(z==FRONT&&g.shunsui.aizen(c))return false;
         if(c.is("019") && (z!=ENERGY || site()&&!Player.line(c.zone)))return false;
         if(c.tet())return z==FRONT;
         if(c.duo()&&!Player.line(c.zone))return false;
@@ -79,7 +80,7 @@ final class BlankRules {
         if(c.is("006A"))return 7;
         if(c.tet()||!c.character())return 0;
         if(c.blank())return c.is("006")?7:c.is("009")||c.is("013")?6:16;
-        return ExeedLaw.external(c.bp,c.realRaid());
+        return ShunsuiDeck.rank(c.energy,c.raid()||c.realRaid());
     }
     static int rank(Card x){return x.rank>0&&!x.tet()?x.rank:base(x);}
     final boolean[] siteRights=new boolean[2];
@@ -107,13 +108,6 @@ final class BlankRules {
         if(x.form==1&&y==g.attacker){
             if(required(x))bp+=1000;
             else if(predictionGuard(x))bp=5000;
-        }
-        if(!ownDisboard(x)||x.tet()||y.tet())return bp;
-        int a=rank(x),b=rank(y);
-        if(nativeImanity(x))bp+=ExeedLaw.humanity(a,b);
-        if(x.blank()&&a>=2&&a<=7&&!y.blank()&&b>a&&x.controller!=null) {
-            // Jibril leal ao rival não recebe o bônus do antigo controlador.
-            if(x.original<0||x.original==x.controller.owner)bp+=1000;
         }
         return bp;
     }
@@ -160,25 +154,13 @@ final class BlankRules {
     }
     void defeat(Card a,Card b){
         int w=a.controller.owner;
-        if(ownDisboard(a)&&nativeImanity(a)&&rank(a)>rank(b)&&rank(b)>0&&!drew[w]){
-            drew[w]=true;
-            g.queue.add(w,"A Humanidade Não se Curva",done->{
-                List<Card> deck=p[w].in(DECK);
-                List<Card> bottom=new ArrayList<>(deck.subList(0,Math.min(3,deck.size())));
-                bottom.removeIf(Card::tet);
-                choose(w,"Consulte as últimas 3 cartas · adicione até 1 à mão",bottom,true,c->{
-                    if(c!=null)p[w].fromBottom(c,HAND);
-                    done.run();
-                });
-            });
-        }
         for(Card t:all())if(t.tet()&&tetMission[w]==0)g.queue.add(w,"Desafio divino",done->score(w,t,0,done));
     }
     void start(){
         used.removeIf(key->key.startsWith("magic:")||key.startsWith("love:"));
         for(Player a:p){Card fi=elf(a.owner);if(fi!=null)g.queue.add(a.owner,"Ilusão Élfica",d->illusion(a.owner,fi,d));}
         int w=g.turn;
-        left=false;Arrays.fill(drew,false);
+        left=false;g.gifts.start();
         silence[w]=muteNext[w];muteNext[w]=false;silence[1-w]=false;
         noAp[w]=lockNext[w];lockNext[w]=false;noAp[1-w]=false;
         if(noAp[w])for(Card c:p[w].in(AP))c.rest=true;
@@ -242,9 +224,7 @@ final class BlankRules {
         if(x.controller==p[w])return true;
         if(src.character()&&x.is("013")&&x.form==3&&src.power()<x.power())return false;
         if(src.character()&&x.is("013")&&sourceRank>rank(x)&&units(w).stream().noneMatch(y->y!=src))return false;
-        if(!site())return true;
-        int cost=ExeedLaw.extraCost(sourceRank,rank(x));
-        return cost>=0&&(cost==0||p[w].in(HAND).stream().anyMatch(card->card!=src));
+        return true;
     }
     boolean eventAvailable(int w,Card src){
         if(!site())return true;
@@ -256,48 +236,15 @@ final class BlankRules {
         for(Card enemy:front(1-w))if(enemy.power()<=cap&&legal(w,src,enemy))return true;
         return false;
     }
-    String authorityHint(int w,Card src,int r,List<Card> candidates){
-        if(!site())return "";
-        int illegal=0,paid=0;
-        for(Card x:candidates)if(!legalRank(w,r,src,x))illegal++;
-        else if(ExeedLaw.extraCost(r,rank(x))==1)paid++;
-        return " · EXEED "+r+" · "+illegal+" proibido(s)"+(paid==0?"":" · "+paid+" com custo de 1 carta");
-
-    }
-    boolean legal(int w,Card src,Card x){
-        if(src.type.equals("Event")&&site()){
-            List<Card> options=casters(w);
-            if(options.isEmpty())return legalRank(w,16,src,x);
-            return options.stream().anyMatch(c->legalRank(w,rank(c),src,x));
-        }
-        return legalRank(w,authority(src),src,x);
-    }
+    String authorityHint(int w,Card src,int r,List<Card> candidates){return "";}
+    boolean legal(int w,Card src,Card x){return legalRank(w,authority(src),src,x);}
     void target(int w,Card src,Card x,Runnable act,Runnable done){
-        if(x==null||!legal(w,src,x)){if(x!=null)note("Alvo inválido");done.run();return;}
-        if(src.type.equals("Event")&&site()&&x.controller!=p[w]){
-            List<Card> options=casters(w);
-            if(options.isEmpty()){authorize(w,src,x,16,act,done);return;}
-            choose(w,"Conjurador do evento · escolha um personagem (sem Rest)",options,false,c->{
-                if(c==null){done.run();return;}
-                note("Magia · EXEED "+rank(c));
-                authorize(w,src,x,rank(c),act,done);
-            });return;
-        }
+        if(x==null||!legal(w,src,x)){done.run();return;}
         authorize(w,src,x,authority(src),act,done);
     }
     void authorize(int w,Card src,Card x,int sourceRank,Runnable act,Runnable done){
         if(!legalRank(w,sourceRank,src,x)){done.run();return;}
-        if(x.controller==p[w]){act.run();return;}
-        Runnable resolve=()->targetLegacy(w,src,x,act,done);
-        int cost=site()?ExeedLaw.extraCost(sourceRank,rank(x)):0;
-        if(cost<0){done.run();return;}
-        if(cost==1){
-            choose(w,"Autoridade das Raças · envie 1 carta ao fundo para afetar "+x.name,p[w].in(HAND),true,c->{
-                if(c==null){done.run();return;}
-                p[w].bottom(c);resolve.run();
-            });return;
-        }
-        resolve.run();
+        if(x.controller==p[w])act.run();else targetLegacy(w,src,x,act,done);
     }
     void targetLegacy(int w,Card src,Card x,Runnable act,Runnable done){
         if(x.controller==p[w]){act.run();return;}
@@ -337,7 +284,7 @@ final class BlankRules {
             done.run();return;
         }
         int v=x.controller.owner;
-        Runnable out=()->{p[v].move(x,dest);done.run();};
+        Runnable out=()->{g.gifts.remove(v,x,dest,w!=v);done.run();};
         if(v==w||silence[v]){out.run();return;}
         if(x.is("013")&&unused(x,"revive")){
             opt(v,"Reconstituição Celestial · 1000 BP até seu próximo turno",i->{
@@ -354,15 +301,7 @@ final class BlankRules {
         }
         out.run();
     }
-    void withAuthority(int w,Card src,IntConsumer next){
-        if(!site()||!src.type.equals("Event")){next.accept(authority(src));return;}
-        List<Card> options=casters(w);
-        if(options.isEmpty()){note("Magia · EXEED 16");next.accept(16);return;}
-        choose(w,"Conjurador · escolha um personagem para a magia",options,false,c->{
-            if(c==null)return;
-            note("Magia · EXEED "+rank(c));next.accept(rank(c));
-        });
-    }
+    void withAuthority(int w,Card src,IntConsumer next){next.accept(authority(src));}
     void hostile(int w,Card src,String title,int max,boolean skip,int change,Runnable done){
         withAuthority(w,src,r->{
             List<Card> candidates=front(1-w);
@@ -376,15 +315,8 @@ final class BlankRules {
         });
     }
     void globalRemove(int w,Card src,int r,Card x,Runnable done){
-        int cost=site()&&x.controller!=p[w]?ExeedLaw.extraCost(r,rank(x)):0;
-        if(x.tet()||cost<0){done.run();return;}
-        if(cost==1){
-            if(p[w].in(HAND).isEmpty()){done.run();return;}
-            choose(w,"Autoridade das Raças · pague 1 carta para afetar "+x.name,p[w].in(HAND),true,c->{
-                if(c==null){done.run();return;}
-                p[w].bottom(c);remove(w,x,SIDELINE,done);
-            });
-        }else remove(w,x,SIDELINE,done);
+        if(x.tet()){done.run();return;}
+        remove(w,x,SIDELINE,done);
     }
     boolean waive;
     int displayCombat(Card c,Card other){return c.elf?c.illusion:combat(c,other);}
@@ -534,7 +466,7 @@ final class BlankRules {
     void applyHostile(Card src,int w,Card x,int change,Runnable done){
         if(change==1){x.rest=true;done.run();}
         else if(change==2||change==0)remove(w,x,change==2?HAND:SIDELINE,done);
-        else{x.bonus+=change;if(x.power()==0&&(x.blank()||src.blank()))remove(w,x,SIDELINE,done);else done.run();}
+        else{g.gifts.buff(x,change);if(x.power()==0&&(x.blank()||src.blank()))remove(w,x,SIDELINE,done);else done.run();}
     }
     List<Card> top(int w,int n){
         List<Card> list=p[w].in(DECK);Collections.reverse(list);
@@ -600,7 +532,7 @@ final class BlankRules {
     void freeUnit(int w,int max,int n,boolean wish,boolean queen,Runnable done){
         if(n<=0){done.run();return;}
         List<Card> pool=filter(p[w].cards,x->(x.zone==HAND&&(wish||queen)||x.zone==SIDELINE&&!queen)
-            &&!(x.tet()&&x.zone==SIDELINE)&&x.character()&&(x.is("013")?free(w,x):wish||!x.raid())&&x.energy<=max&&(wish||p[w].energy()>=x.energy)
+            &&!(x.tet()&&x.zone==SIDELINE)&&x.character()&&(x.is("013")?free(w,x):wish||!x.raid())&&x.energy<=max&&(wish||p[w].energy()>=g.gifts.energy(w,x))
             &&(allowed(w,x,FRONT)||allowed(w,x,ENERGY)));
         choose(w,"Jogar sem AP · até "+n,pool,true,x->{
             if(x==null){done.run();return;}
@@ -677,7 +609,7 @@ final class BlankRules {
                     if(i==0&&p[w].draw()!=null)e.discard(w,1,done);else done.run();
                 },"Comprar 1","Pular");return;
             case "003":choose(w,"Outro personagem (+1000)",filter(units(w),x->x!=c),true,x->{
-                if(x!=null)x.bonus+=1000;done.run();
+                if(x!=null)g.gifts.buff(x,1000);done.run();
             });return;
             case "004":case "009":{
                 List<Card> pool=top(w,3);
@@ -751,7 +683,7 @@ final class BlankRules {
         int v=1-w;
         note("Terceira Face · dado "+roll+" de 6 · J"+(w+1)+(both?" · dupla em Raid":" · sem dupla"));
         if(!both){
-            if(roll<=2)choose(v,"Terceira Face (+2000)",front(v),false,x->{if(x!=null)x.bonus+=2000;done.run();});
+            if(roll<=2)choose(v,"Terceira Face (+2000)",front(v),false,x->{if(x!=null)g.gifts.buff(x,2000);done.run();});
             else if(roll<=4)takeMany(w,c,filter(field(w),x->!x.tet()),new ArrayList<>(),2,false,done);
             else named(w,"Sora",false,done);
         }else if(roll<=2){lockNext[v]=true;note("Dado "+roll+" · AP bloqueados no próximo turno");done.run();}
@@ -765,10 +697,6 @@ final class BlankRules {
         else takeRanked(w,c,filter(pool,x->!x.is("019")||siteRights[w]),chosen,n,false,0,done);
     }
     void takeRanked(int w,Card c,List<Card> pool,List<Card> chosen,int n,boolean enemy,int r,Runnable done){
-        if(enemy&&site()){
-            long paid=chosen.stream().filter(x->ExeedLaw.extraCost(r,rank(x))==1).count();
-            if(paid>=p[w].in(HAND).size())pool.removeIf(x->ExeedLaw.extraCost(r,rank(x))==1);
-        }
         if(n==0||pool.isEmpty()){
             Runnable act=()->sweep(w,c,r,chosen,done);
             if(enemy&&chosen.stream().anyMatch(Card::character))cancel(w,c,act,done);else act.run();
@@ -826,6 +754,7 @@ final class BlankRules {
 
 
     void form(Card c,int state){
+        if(!c.is("013")||!Player.line(c.zone))return;
         if(c.form!=state&&c.form!=0)g.onOverlay.accept(c,false);
         boolean changed=c.form!=state;
         c.form=state;c.interest=0;c.guard=-1;
@@ -916,7 +845,8 @@ final class BlankRules {
         if(c.controller!=p[w]||c.character()&&silence[w])return list;
         if(!c.elf&&c.zone==FRONT&&c.is("006")&&find(w,"019")!=null&&elf(w)==null)list.add("A Verdadeira Face dos Elfos");
         if(c.is("007")&&adjacent(w,c,-1,"006")&&!used.contains(w+":memory")&&p[w].top(HAND)!=null)list.add("Confiança Inabalável");
-        if(c.is("019")&&Player.line(c.zone)&&!c.usedTurn.contains("destino")&&field(w).stream().anyMatch(q->q.blank()&&q.character()&&!q.tet())&&p[w].top(DECK)!=null)list.add("Toda Peça Tem Seu Destino");
+        if(g.gifts.canCast(w,c))list.add("Arquivo Proibido");
+        if(c.is("019")&&Player.line(c.zone)&&!g.gifts.used(w,19)&&!units(w).isEmpty()&&p[w].top(DECK)!=null)list.add("Toda Peça Tem Seu Destino");
         if(c.is("011")&&c.zone==FRONT&&!c.usedTurn.contains("buff")&&!p[w].in(HAND).isEmpty())list.add("Descartar 1 · +1000 BP");
         if(c.is("012")&&!c.usedTurn.contains("stack")&&p[w].in(HAND).size()>=3)list.add("Preparação Estratégica");
         if(c.duo()&&!c.usedTurn.contains("queen")&&!front(w).isEmpty())list.add("Sacrifício da Rainha");
@@ -932,10 +862,11 @@ final class BlankRules {
         return list;
     }
     void destiny(int w,Card siteCard,Runnable done){
-        if(w!=g.turn||g.phase!=Phase.MAIN||!siteCard.is("019")||siteCard.controller!=p[w]||!Player.line(siteCard.zone)||siteCard.usedTurn.contains("destino")){done.run();return;}
-        List<Card> reps=filter(field(w),x->x.blank()&&x.character()&&!x.tet());
+        if(w!=g.turn||g.phase!=Phase.MAIN||!siteCard.is("019")||siteCard.controller!=p[w]||!Player.line(siteCard.zone)||g.gifts.used(w,19)){done.run();return;}
+        List<Card> reps=units(w);
         choose(w,"Toda Peça · escolha o representante racial",reps,true,rep->{
             if(rep==null){done.run();return;}
+            g.gifts.use(w,19);
             List<Card> deck=p[w].in(DECK);int n=Math.min(deck.size(),ExeedLaw.consultation(rank(rep)));
             List<Card> look=new ArrayList<>(deck.subList(0,n));look.removeIf(Card::tet);
             if(look.isEmpty()){done.run();return;}
@@ -954,7 +885,7 @@ final class BlankRules {
                         p[w].bottom(offer);
                         Runnable handTo=()->{p[w].fromBottom(take,HAND);done.run();};
                         boolean playable=mode==1&&take.character()&&!take.raid()&&!take.is("013")
-                            &&p[w].energy()>=take.energy&&allowed(w,take,z);
+                            &&p[w].energy()>=g.gifts.energy(w,take)&&allowed(w,take,z);
                         if(!playable){handTo.run();return;}
                         opt(w,"Carta recebida · destino",i->{
                             if(i==0){handTo.run();return;}
@@ -977,9 +908,10 @@ final class BlankRules {
                 case "Confiança Inabalável":seal(w,c,done);return;
                 case "Sacrificar 1 vida para o desafio":
                     direct(w);if(g.winner<0)score(w,c,2,done);else done.run();return;
+                case "Arquivo Proibido":g.gifts.cast(w,done);return;
                 case "Toda Peça Tem Seu Destino":destiny(w,c,done);return;
                 case "Descartar 1 · +1000 BP":
-                    e.discard(w,1,()->{c.usedTurn.add("buff");c.bonus+=1000;done.run();});return;
+                    e.discard(w,1,()->{c.usedTurn.add("buff");g.gifts.buff(c,1000);done.run();});return;
                 case "Preparação Estratégica":
                     c.usedTurn.add("stack");stack(w,new ArrayList<>(),done);return;
                 case "Sacrifício da Rainha":
