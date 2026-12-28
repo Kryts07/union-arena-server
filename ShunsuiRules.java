@@ -91,7 +91,7 @@ final class ShunsuiRules {
         if(is(c,"BLC-4-066")){
             e.choose(w,"Envie 1 carta da mão à Sideline para consultar e comprar",p[w].in(HAND),true,x->{
                 if(x==null){done.run();return;}
-                p[w].move(x,SIDELINE);peekOne(w,()->{e.draw(w,1);done.run();});
+                g.gifts.discard(w,x,()->peekOne(w,()->{e.draw(w,1);done.run();}));
             });return;
         }
         if(aizen(c)){

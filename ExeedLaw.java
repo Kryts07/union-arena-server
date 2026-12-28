@@ -10,6 +10,7 @@ final class ExeedLaw {
     final BlankRules b;
     final Player[] p;
     final Marker[] marks=new Marker[2];
+    final Set<Card> revivable=new LinkedHashSet<>();
     final String[] oracle={"",""};
     static final class Marker{
         final Zone zone; final int slot,race;
@@ -34,11 +35,11 @@ final class ExeedLaw {
         "O primeiro aliado de custo zero jogado ao lado no seu turno pode entrar em Active.",
         "Copia o primeiro bônus temporário de BP de um aliado adjacente no turno.",
         "Na Front Line, pode substituir o primeiro descarte próprio do turno pelo envio ao fundo.",
-        "Ao ir à Sideline, pode voltar em Rest pagando uma carta da mão ao fundo e respeitando energia e condições.",
+        "No turno em que chegar à Sideline, pode voltar em Rest sem AP. Coloque uma carta da mão no fundo e cumpra os requisitos de energia, espaço e Raid.",
         "Na Front Line, consulte em segredo a última carta do seu deck.",
         "Pode bloquear em Rest na coluna oposta uma vez por turno.",
         "Após sobreviver a um bloqueio, pode trocar de lugar com um aliado da Energy Line mantendo os estados.",
-        "Dois Imanity Active adjacentes de até 2000 BP original podem bloquear juntos por uma carta da mão ao fundo. Somam BP e vencendo continuam Active. Ambos saem se perderem."};
+        "Uma vez por partida, dois Imanity Active adjacentes de até 2000 BP original podem bloquear juntos por uma carta da mão ao fundo. Somam BP e vencendo continuam Active. Ambos saem se perderem."};
     int rank(Card c){
         if(c==null||!c.character()||c.tet())return 0;
         return c.blank()||b.site()?BlankRules.rank(c):0;
@@ -61,7 +62,7 @@ final class ExeedLaw {
     }
     void start(){
         b.used.removeIf(k->k.startsWith("gift:")||k.startsWith("window:"));
-        direct=partner=null;
+        direct=partner=null;revivable.clear();
         int w=g.turn;Marker m=marks[w];
         if(m!=null)g.queue.add(w,"Nenhuma Peça é Esquecida",done->recall(w,m,done));
     }
@@ -101,7 +102,12 @@ final class ExeedLaw {
         return Player.line(x.zone)&&b.allowed(w,x,to)&&g.shunsui.canPlace(w,x,to)&&p[w].freeSlot(to,null)>=0;
     }
     void window(int w,Runnable done){
-        if(g.attacker!=null||g.queue.busy()||g.winner>=0||used(w,3)||b.e==null){done.run();return;}
+        if(g.attacker!=null||g.queue.busy()||g.winner>=0||b.e==null){done.run();return;}
+        for(Card c:revivable)if(c.controller==p[w]&&(canRevive(w,c,FRONT)||canRevive(w,c,ENERGY))
+            &&c.usedTurn.add("dhampir:"+g.phase)){
+            offerRevival(c);done.run();return;
+        }
+        if(used(w,3)){done.run();return;}
         List<Card> list=b.filter(b.units(w),x->rank(x)==3&&canShift(w,x));
         if(list.isEmpty()||!b.used.add("window:"+w+":"+g.phase)){done.run();return;}
         b.choose(w,"Corrente Primordial · trocar de linha mantendo o estado?",list,true,x->{
@@ -121,7 +127,11 @@ final class ExeedLaw {
             b.choose(w,"Trama Arcana · reposicionar na Front Line?",elves,true,x->{
                 if(x==null){done.run();return;}
                 position(w,FRONT,s->{
-                    shifting=true;try{x.requestedSlot=s;p[w].move(x,FRONT);x.slot=s;}
+                    shifting=true;try{
+                        int old=x.slot;Zone from=x.zone;
+                        x.requestedSlot=s;p[w].move(x,FRONT);x.slot=s;
+                        if(from==FRONT)p[w].moves.moved(w,x,FRONT,FRONT,old,s);
+                    }
                     finally{shifting=false;x.requestedSlot=-1;}done.run();
                 },done);
             });
@@ -174,9 +184,7 @@ final class ExeedLaw {
         if(base!=null){
             markedRaid=free;x.bottomSource=x.zone==DECK;
             try{
-                if(!g.raidFor(w,x,base,false,true))return;
-                if(x.zone!=z){x.requestedSlot=slot;p[w].move(x,z);x.requestedSlot=-1;}
-                x.slot=slot;x.rest=!free;
+                if(!g.raidAt(w,x,base,z,slot,true,!free))return;
             }finally{markedRaid=false;x.bottomSource=false;}
         }else{
             x.requestedSlot=slot;
@@ -200,16 +208,20 @@ final class ExeedLaw {
         });
     }
     boolean canRevive(int w,Card x,Zone z){
-        return x.zone==SIDELINE&&!used(w,12)&&rank(x)==12&&p[w].energy()>=energy(w,x)
+        return x.zone==SIDELINE&&x.controller==p[w]&&revivable.contains(x)&&!used(w,12)&&(x.blank()||b.site())&&p[w].energy()>=energy(w,x)
             &&p[w].top(HAND)!=null&&p[w].freeSlot(z,null)>=0&&legal(w,x,z);
     }
     void sidelined(Card c){
-        if(b.e==null||rank(c)!=12||c.zone!=SIDELINE)return;
+        if(b.e==null||c.zone!=SIDELINE||!revivable.add(c))return;
+        offerRevival(c);
+    }
+    void offerRevival(Card c){
         int w=c.controller.owner;
         g.queue.add(w,names[12],done->{
             List<Zone> zones=new ArrayList<>();List<String> options=new ArrayList<>();
             for(Zone z:new Zone[]{FRONT,ENERGY})if(canRevive(w,c,z)){zones.add(z);options.add(z==FRONT?"Front Line":"Energy Line");}
             if(zones.isEmpty()){done.run();return;}
+            c.usedTurn.add("dhampir:"+g.phase);
             options.add("Pular");
             b.opt(w,"Renascimento Noturno · trazer "+c.name+" em Rest?",i->{
                 if(i>=zones.size()){done.run();return;}

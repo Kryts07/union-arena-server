@@ -17,26 +17,26 @@ final class ShunsuiDeck {
     static final int[] BP={1000,1500,1500,3000,4000,2500,4000,4000,0,0,0,0,0};
     static final int[] GEN={1,1,1,1,3,2,1,1,0,0,0,1,2};
     static final String[] EFFECT={
-        "[When Played] Olhe as 3 cartas do topo. Revele até 1 Evento ou Site verde e adicione à mão. Coloque as demais no fundo em qualquer ordem. Se adicionou uma carta, envie 1 carta da mão à Sideline.",
-        "[When Played] Você pode enviar 1 carta da mão à Sideline. Se fizer isso, olhe o topo, coloque a carta no topo ou no fundo e compre 1 carta.",
-        "[When Played] Olhe as 3 cartas do topo. Envie até 1 à Sideline e recoloque as demais no topo na ordem desejada.",
-        "[When Played] Olhe as 3 cartas do topo. Revele até 1 com afinidade Thirteen Court Guard Squads e adicione à mão. Coloque as demais no fundo em qualquer ordem. Se adicionou uma carta, envie 1 carta da mão à Sideline.",
-        "Não pode ser jogado diretamente na Front Line. Só pode ir para lá por habilidade.\n[When Played] Mova até 1 outro personagem seu para a outra linha.\n[Activate: Main] Na Energy Line, coloque 2 personagens Active da Front Line em Rest para mover Aizen à Front Line.\n[When Attacking] Compre 1 carta.",
-        "[Step] Pode mover da Front Line para a Energy Line na fase de movimento.\nNo seu turno, se Shunsui Kyoraku estiver na Energy Line, ganha 1500 BP.\n[Activate: Main] [Once Per Turn] Se usou Shinken Hakkyoken neste turno, coloque esta carta em Active.",
-        "[Nullify Impact] O Impact do personagem em batalha com este é anulado durante a batalha.\n[Activate: Main] Na Front Line, se estiver em Rest, pague 1 AP para colocar esta carta em Active e colocar até 1 personagem da Front Line adversária em Rest. Uma vez por turno.",
-        "[Raid] <Shunsui Kyoraku> Switch to active. May move to the front line.\nAo final do ataque, se houver pelo menos 4 nomes distintos de Eventos e Sites verdes na sua Sideline, troque esta carta com até 1 personagem da Energy Line.\n[When Played] Reduza em 1 AP o custo da próxima carta Katenkyokotsu usada da mão neste turno.",
+        "[Ao Entrar em Campo] Consulte as 3 cartas do topo do seu deck. Revele até 1 Evento ou Site verde e adicione à mão. Coloque as demais no fundo em qualquer ordem. Se adicionou uma carta, envie 1 carta da mão à Sideline.",
+        "[Ao Entrar em Campo] Você pode enviar 1 carta da mão à Sideline. Se fizer isso, olhe o topo, coloque a carta no topo ou no fundo e compre 1 carta.",
+        "[Ao Entrar em Campo] Consulte as 3 cartas do topo do seu deck. Envie até 1 à Sideline e recoloque as demais no topo na ordem desejada.",
+        "[Ao Entrar em Campo] Consulte as 3 cartas do topo do seu deck. Revele até 1 com a afinidade 13 Divisões da Guarda da Corte e adicione à mão. Coloque as demais no fundo em qualquer ordem. Se adicionou uma carta, envie 1 carta da mão à Sideline.",
+        "Não pode ser jogado diretamente na Front Line. Só pode ir para lá por habilidade.\n[Ao Entrar em Campo] Mova até 1 outro personagem seu de uma linha para a outra.\n[Fase Principal] Na Energy Line, coloque 2 personagens Active da Front Line em Rest para mover Aizen à Front Line.\n[Ao Atacar] Compre 1 carta.",
+        "[Recuo] Pode se mover da Front Line para a Energy Line na fase de movimento.\nNo seu turno, se Shunsui Kyoraku estiver na Energy Line, ganha 1500 BP.\n[Fase Principal] [Uma vez por turno] Se usou Shinken Hakkyoken neste turno, coloque esta carta em Active.",
+        "[Anular Impact] O Impact do personagem em batalha com este é anulado durante a batalha.\n[Fase Principal] Na Front Line, se estiver em Rest, pague 1 AP para colocar esta carta em Active e colocar até 1 personagem da Front Line adversária em Rest. Uma vez por turno.",
+        "[Raid] <Shunsui Kyoraku> Coloque esta carta em Active. Você pode movê-la para a Front Line.\nAo final do ataque, se houver pelo menos 4 nomes distintos de Eventos e Sites verdes na sua Sideline, você pode trocar a posição desta carta com a de 1 personagem da sua Energy Line.\n[Ao Entrar em Campo] Reduza em 1 AP o custo da próxima carta Katenkyokotsu Karamatsu Shinju usada da mão neste turno.",
         "Escolha comprar 1 carta ou dar +3000 BP e Impact (1) a até 1 Nanao Ise até o fim do turno. Depois, você pode colocar um Shunsui Kyoraku ou Nanao Ise Active em Rest para colocar 1 AP em Active.",
         "Coloque até 2 dos seus AP em Active.",
         "Só pode ser usado se Shunsui Kyoraku estiver no seu campo. Envie 1 personagem de até 5000 BP da Front Line adversária à Sideline. Coloque até 1 Katen ou Kyokotsu da sua Energy Line em Active.",
-        "[Activate: Main] Coloque este Site em Rest e envie-o à Sideline para jogar até 1 Shunsui Kyoraku verde de até 2 energias da Sideline na Energy Line em Active.",
-        "[When Played] Adicione até 1 Shinken Hakkyoken da Sideline à mão.\n[Activate: Main] Coloque este Site em Rest e envie-o à Sideline. Coloque até 1 carta sua em Active e dê +1000 BP a até 1 personagem seu até o fim do turno."
+        "[Fase Principal] Coloque este Site em Rest e envie-o à Sideline para jogar até 1 Shunsui Kyoraku verde de até 2 energias da Sideline na Energy Line em Active.",
+        "[Ao Entrar em Campo] Adicione à mão até 1 Shinken Hakkyoken da sua Sideline.\n[Fase Principal] Coloque este Site em Rest e envie-o à Sideline. Coloque até 1 carta sua em Active e dê +1000 BP a até 1 personagem seu até o fim do turno."
     };
     static final String[] TRIGGER={"-","[Active] Escolha 1 personagem seu, coloque-o em Active e dê +3000 BP até o fim do turno.",
         "[Draw] Compre 1 carta.","[Draw] Compre 1 carta.","[Get] Adicione esta carta à mão.",
         "[COLOR] Jogue 1 personagem verde de até 2 energias e 1 AP da mão em Active no seu campo.",
         "[Active] Escolha 1 personagem seu, coloque-o em Active e dê +3000 BP até o fim do turno.",
-        "[Raid] Add this card to your hand, or if you have the required energy, perform Raid with it.","-",
-        "[FINAL] Se estiver com 0 vidas, coloque o topo do deck na Life Line.",
+        "[Raid] Adicione esta carta à mão ou faça Raid se tiver a energia necessária.","-",
+        "[FINAL] Se estiver com 0 vidas, coloque a carta do topo do deck na Life Line.",
         "[SPECIAL] Escolha 1 personagem na Front Line adversária e envie-o à Sideline.",
         "[Active] Escolha 1 personagem seu, coloque-o em Active e dê +3000 BP até o fim do turno.",
         "[Draw] Compre 1 carta."};
@@ -44,9 +44,7 @@ final class ShunsuiDeck {
     static Card make(String id){
         String code=id.substring("green_".length());
         for(int i=0;i<IDS.length;i++)if(IDS[i].equals(code)){
-            String trigger=TRIGGER[i];
-            if(i==7)trigger="[Raid] Adicione esta carta à mão ou faça Raid se tiver a energia necessária.";
-            return new Card(id,NAMES[i],TYPES[i],ENERGY[i],1,BP[i],GEN[i],EFFECT[i],trigger);
+            return new Card(id,NAMES[i],TYPES[i],ENERGY[i],1,BP[i],GEN[i],EFFECT[i],TRIGGER[i]);
         }
         throw new IllegalArgumentException(id);
     }

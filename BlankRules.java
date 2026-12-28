@@ -272,9 +272,11 @@ final class BlankRules {
                 if(x==null){act.run();return;}
                 selected.add(x);
                 if(selected.size()<cost){payMagic(v,src,cost,selected,act,done);return;}
-                for(Card payment:selected)p[v].move(payment,SIDELINE);
-                used.add("magic:"+v+":"+cost);
-                note("Efeito anulado · Kūhaku · próximo custo "+(cost+1));done.run();
+                g.gifts.discard(v,selected.get(0),()->{
+                    for(int j=1;j<selected.size();j++)p[v].move(selected.get(j),SIDELINE);
+                    used.add("magic:"+v+":"+cost);
+                    note("Efeito anulado · Kūhaku · próximo custo "+(cost+1));done.run();
+                });
             });
     }
     void remove(int w,Card x,Zone dest,Runnable done){
@@ -454,7 +456,7 @@ final class BlankRules {
         if(rank(src)>rank(fi)&&p[v].top(HAND)!=null){
             choose(v,"Amor Além das Raças · descarte para impedir a saída de Chlammy",p[v].in(HAND),true,y->{
                 if(y==null){apply.run();return;}
-                used.add("love:"+v);p[v].move(y,SIDELINE);done.run();
+                used.add("love:"+v);g.gifts.discard(v,y,done);
             });
         }else if(rank(src)<rank(fi)&&fi.zone==FRONT&&fi.power()<=max&&legal(w,src,fi)){
             opt(v,"Amor Além das Raças · redirecionar o efeito?",i->{
@@ -846,7 +848,7 @@ final class BlankRules {
         if(!c.elf&&c.zone==FRONT&&c.is("006")&&find(w,"019")!=null&&elf(w)==null)list.add("A Verdadeira Face dos Elfos");
         if(c.is("007")&&adjacent(w,c,-1,"006")&&!used.contains(w+":memory")&&p[w].top(HAND)!=null)list.add("Confiança Inabalável");
         if(g.gifts.canCast(w,c))list.add("Arquivo Proibido");
-        if(c.is("019")&&Player.line(c.zone)&&!g.gifts.used(w,19)&&!units(w).isEmpty()&&p[w].top(DECK)!=null)list.add("Toda Peça Tem Seu Destino");
+        if(c.is("019")&&canExchange(w))list.add("Toda Peça Tem Seu Destino");
         if(c.is("011")&&c.zone==FRONT&&!c.usedTurn.contains("buff")&&!p[w].in(HAND).isEmpty())list.add("Descartar 1 · +1000 BP");
         if(c.is("012")&&!c.usedTurn.contains("stack")&&p[w].in(HAND).size()>=3)list.add("Preparação Estratégica");
         if(c.duo()&&!c.usedTurn.contains("queen")&&!front(w).isEmpty())list.add("Sacrifício da Rainha");
@@ -861,41 +863,63 @@ final class BlankRules {
         }
         return list;
     }
+    boolean canExchange(int w){
+        if(g.gifts.used(w,19)||p[w].top(DECK)==null)return false;
+        List<Card> allies=units(w);
+        return allies.stream().anyMatch(x->ExeedLaw.consultation(rank(x))>0)
+            &&(allies.size()>1||p[w].in(HAND).stream().anyMatch(x->!x.tet()));
+    }
     void destiny(int w,Card siteCard,Runnable done){
-        if(w!=g.turn||g.phase!=Phase.MAIN||!siteCard.is("019")||siteCard.controller!=p[w]||!Player.line(siteCard.zone)||g.gifts.used(w,19)){done.run();return;}
-        List<Card> reps=units(w);
+        if(w!=g.turn||g.phase!=Phase.MAIN||!siteCard.is("019")||siteCard.controller!=p[w]||!Player.line(siteCard.zone)||!canExchange(w)){done.run();return;}
+        List<Card> reps=filter(units(w),x->ExeedLaw.consultation(rank(x))>0);
         choose(w,"Toda Peça · escolha o representante racial",reps,true,rep->{
             if(rep==null){done.run();return;}
-            g.gifts.use(w,19);
             List<Card> deck=p[w].in(DECK);int n=Math.min(deck.size(),ExeedLaw.consultation(rank(rep)));
             List<Card> look=new ArrayList<>(deck.subList(0,n));look.removeIf(Card::tet);
-            if(look.isEmpty()){done.run();return;}
             List<Card> other=filter(field(w),x->x.character()&&!x.tet()&&x!=rep);
             boolean hand=filter(p[w].in(HAND),x->!x.tet()).size()>0;
             if(!hand&&other.isEmpty()){done.run();return;}
-            opt(w,"Toda Peça · modalidade",mode->{
-                if(mode==2){done.run();return;}
+            List<String> modes=new ArrayList<>();
+            if(hand)modes.add("Troca de mão");
+            if(!other.isEmpty())modes.add("Troca de campo");
+            modes.add("Cancelar");
+            opt(w,"Toda Peça · modalidade",choice->{
+                if(choice==modes.size()-1){done.run();return;}
+                int mode=hand&&choice==0?0:1;
                 List<Card> offers=mode==0?filter(p[w].in(HAND),x->!x.tet()):other;
                 choose(w,"Toda Peça · escolha a carta oferecida",offers,true,offer->{
                     if(offer==null){done.run();return;}
+                    g.gifts.use(w,19);
+                    if(look.isEmpty()){
+                        opt(w,"Consulta privada · apenas Tet no fundo. Ele não pode ser obtido.",i->done.run(),"Fechar");return;
+                    }
                     choose(w,"Consulta privada · escolha uma das últimas "+n+" cartas",look,true,take->{
                         if(take==null){done.run();return;}
                         siteCard.usedTurn.add("destino");
                         Zone z=offer.zone;int slot=Player.line(z)?p[w].slotOf(offer):-1;
                         p[w].bottom(offer);
                         Runnable handTo=()->{p[w].fromBottom(take,HAND);done.run();};
-                        boolean playable=mode==1&&take.character()&&!take.raid()&&!take.is("013")
-                            &&p[w].energy()>=g.gifts.energy(w,take)&&allowed(w,take,z);
+                        boolean playable=mode==1&&g.gifts.legal(w,take,z)&&p[w].energy()>=g.gifts.energy(w,take);
                         if(!playable){handTo.run();return;}
                         opt(w,"Carta recebida · destino",i->{
                             if(i==0){handTo.run();return;}
                             if(p[w].at(z,slot)!=null){handTo.run();return;}
+                            if(take.raid()){
+                                choose(w,"Toda Peça · escolha a base do Raid",g.gifts.bases(w,take),true,base->{
+                                    if(base==null||p[w].at(z,slot)!=null){handTo.run();return;}
+                                    take.bottomSource=true;
+                                    boolean placed;
+                                    try{placed=g.raidAt(w,take,base,z,slot,true,true);}finally{take.bottomSource=false;}
+                                    if(!placed){handTo.run();return;}
+                                    e.enqueuePlay(w,take,base);done.run();
+                                });return;
+                            }
                             take.requestedSlot=slot;try{p[w].fromBottom(take,z);}finally{take.requestedSlot=-1;}take.rest=true;
                             e.enqueuePlay(w,take,null);done.run();
                         },"Adicionar à mão","Jogar em Rest");
                     });
                 });
-            },"Troca de mão","Troca de campo","Cancelar");
+            },modes.toArray(new String[0]));
         });
     }
     void main(int w,Card c,Runnable done){

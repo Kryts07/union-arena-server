@@ -28,7 +28,7 @@ final class MatchEffects {
     boolean bot(int who){return ui.automated(who);}
     void enqueuePlay(int who,Card c,Card base) {
         g.shunsui.played(who,c);g.gifts.entry(who,c);
-        g.queue.add(who,c.name+" · Played",done->play(who,c,base!=null,done));
+        g.queue.add(who,c.name+" · Ao Entrar em Campo",done->play(who,c,base!=null,done));
         if(base!=null && base.id.equals("official_bleach_083"))
             g.queue.add(who,base.name+" · Raid",done->raidedBase(who,base,c,done));
     }
@@ -46,10 +46,10 @@ final class MatchEffects {
     void enqueueAttack(int who,Card c) {
         g.shunsui.attack(who,c);
         if(!g.blank.silence[who]&&c.id.equals("official_bleach_103"))
-            g.queue.add(who,c.name+" · When Attacking",done->{g.gifts.buff(c,1000);done.run();});
+            g.queue.add(who,c.name+" · Ao Atacar",done->{g.gifts.buff(c,1000);done.run();});
     }
     void enqueueMain(int who,Card c) {
-        g.queue.add(who,c.name+" · Activate: Main",done->main(who,c,done));
+        g.queue.add(who,c.name+" · Fase Principal",done->main(who,c,done));
     }
     boolean canActivate(int who,Card c) {
         return g.gifts.canCast(who,c)||ownAbility(who,c);

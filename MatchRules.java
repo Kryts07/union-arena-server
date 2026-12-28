@@ -109,6 +109,8 @@ public final class MatchRules {
             if(c.original<0)c.original=owner;if(c.offer && z!=Zone.HAND && !line(z))c.offer=false;
             c.controller=this;
             Zone previous=c.zone;
+            boolean dhampir=game!=null&&z==Zone.SIDELINE&&previous!=z&&game.gifts.rank(c)==12;
+            if(game!=null&&previous==Zone.SIDELINE&&z!=previous)game.gifts.revivable.remove(c);
             if(previous==Zone.LIFE)c.lifeOriginSlot=in(Zone.LIFE).indexOf(c);
             int priorSlot=line(previous)?slotOf(c):previous==Zone.LIFE?c.lifeOriginSlot:previous==Zone.HAND?in(Zone.HAND).indexOf(c):previous==Zone.DECK&&c.bottomSource?-2:-1;
             cards.remove(c);
@@ -147,7 +149,10 @@ public final class MatchRules {
             // A base não é outro personagem derrotado. Só a carta de cima dispara When Sidelined.
             for(Card base:bases)base.controller.moves.moved(base.controller.owner,base,previous,Zone.SIDELINE,priorSlot,-1);
             if(!fieldAfter){c.form=c.illusion=0;c.elf=c.masked=false;}
-            if(game!=null){for(Card base:bases)game.gifts.sidelined(base);if(z==Zone.SIDELINE&&previous!=z)game.gifts.sidelined(c);}
+            if(game!=null){
+                for(Card base:bases)if(game.gifts.rank(base)==12)game.gifts.sidelined(base);
+                if(dhampir)game.gifts.sidelined(c);
+            }
             if(previous!=z || c.bottomTransfer)moves.moved(owner,c,previous,z,priorSlot,nextSlot);
             if(sidelined)this.sidelined.accept(c);
         }
@@ -239,7 +244,10 @@ public final class MatchRules {
         for(Card c:a.in(Zone.REMOVAL)) { /* AP is stored separately outside the deck. */ }
         a.apCount=count;
         int index=0;for(Card c:a.in(Zone.AP)) c.rest=index++>=count;
-        if(!needsTurnDraw())turnDrawn=true;shunsui.start();blank.start();
+        shunsui.start();blank.start();
+        // The initial seven and a mulligan are separate from the first turn's free draw.
+        // Resolve once here, even on the server. Viewers replay the recorded flight.
+        if(!needsTurnDraw() && drawTurn())next();
     }
     public boolean needsTurnDraw(){return !(turn==firstPlayer && p[turn].turns==1);}
     public boolean drawTurn() {
@@ -350,20 +358,23 @@ public final class MatchRules {
         return raidFor(turn,c,base,front,free);
     }
     public boolean raidFor(int owner,Card c,Card base,boolean front,boolean free) {
+        return raidAt(owner,c,base,front?Zone.FRONT:base.zone,-1,free,false);
+    }
+    boolean raidAt(int owner,Card c,Card base,Zone z,int target,boolean free,boolean rest) {
         Player a=p[owner];
-        if(blank.free(owner,c)||!blank.allowed(owner,c,front?Zone.FRONT:base.zone)||!c.raid() || (!free && (phase!=Phase.MAIN || c.zone!=Zone.HAND || a.ap()<gifts.cost(owner,c)))
+        if(!Player.line(z)||!shunsui.canPlace(owner,c,z)||blank.free(owner,c)||!blank.allowed(owner,c,z)||!c.raid() || (!free && (phase!=Phase.MAIN || c.zone!=Zone.HAND || a.ap()<gifts.cost(owner,c)))
             || (!gifts.markedRaid&&!(free&&c.zone==Zone.MEMORY)&&a.energy()<gifts.energy(owner,c)) || !a.cards.contains(c) || !a.cards.contains(base)
             || !base.character() || base.raid() || !base.name.equals(c.name)
             || (base.zone!=Zone.FRONT && base.zone!=Zone.ENERGY))return false;
-        if(front && base.zone==Zone.ENERGY && a.in(Zone.FRONT).size()>=4)return false;
+        if(z!=base.zone&&a.in(z).size()>=4)return false;
+        if(target>=4||target>=0&&a.at(z,target)!=null&&a.at(z,target)!=base)return false;
         if(!free){a.pay(gifts.cost(owner,c));gifts.normal(owner);}
-        Zone z=front?Zone.FRONT:base.zone;
-        int slot=z==base.zone?a.slotOf(base):a.freeSlot(z,null);
+        int slot=target>=0?target:z==base.zone?a.slotOf(base):a.freeSlot(z,null);
         Zone from=c.zone;int prior=c.bottomSource?-2:from==Zone.HAND?a.in(from).indexOf(c):from==Zone.LIFE?a.in(from).indexOf(c):c.slot;
         c.controller=a;if(c.original<0)c.original=owner;a.cards.remove(base);a.cards.remove(c);
         if(base.elf){onOverlay.accept(base,false);base.elf=false;base.illusion=0;}
         c.under.add(base);c.under.addAll(base.under);base.under.clear();
-        c.zone=z;c.slot=slot;c.rest=false;c.bonus=0;a.cards.add(c);a.moves.moved(owner,c,from,z,prior,slot);return true;
+        c.zone=z;c.slot=slot;c.rest=rest;c.bonus=0;a.cards.add(c);a.moves.moved(owner,c,from,z,prior,slot);return true;
     }
     public boolean attack(Card c) {
         if(!blank.canAttack(c)||phase!=Phase.ATTACK || attacker!=null || !p[turn].cards.contains(c) || c.zone!=Zone.FRONT || c.rest || !c.character())return false;

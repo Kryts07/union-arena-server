@@ -20,7 +20,7 @@ final class BotStrategy {
         double v=c.visibleBP()/1000.0+c.gen*.8-c.cost*.3;
         if(c.energy==0 && c.gen>0)v+=2;
         if(c.raid())v+=1;
-        if(c.has("[When Played]"))v+=.7;
+        if(c.has("[When Played]")||c.has("[Ao Entrar em Campo]"))v+=.7;
         return v;
     }
     static Card block(MatchRules g) {
