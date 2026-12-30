@@ -23,10 +23,10 @@ final class PhaseFlow {
                 return false;
             case MAIN:
                 for(Card t:g.blank.all())if(t.tet()&&effects.canActivate(g.turn,t))return true;
-                if(g.blank.doubleReady(g.turn)&&p.in(Zone.HAND).stream().anyMatch(Card::duo))return true;
+                if(p.in(Zone.HAND).stream().anyMatch(c->g.blank.paidDouble(g.turn,c)))return true;
                 for(Zone z:new Zone[]{Zone.FRONT,Zone.ENERGY})
                     for(Card c:p.in(z))if(effects.canActivate(g.turn,c))return true;
-                for(Card c:p.in(Zone.HAND))if(c.raid() && p.energy()>=g.gifts.energy(g.turn,c) && p.ap()>=g.gifts.cost(g.turn,c))
+                for(Card c:p.in(Zone.HAND))if(c.raid() && g.gifts.affordable(g.turn,c))
                     for(Card base:effects.characters(g.turn))
                         if(!base.raid()&&g.blank.allowed(g.turn,c,base.zone) && base.name.equals(c.name))return true;
                 for(Card c:p.in(Zone.HAND))

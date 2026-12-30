@@ -89,7 +89,7 @@ final class ShunsuiRules {
             });return;
         }
         if(is(c,"BLC-4-066")){
-            e.choose(w,"Envie 1 carta da mão à Sideline para consultar e comprar",p[w].in(HAND),true,x->{
+            e.choose(w,"Envie 1 carta da mão à Sideline para consultar e comprar",g.blank.costs(w),true,x->{
                 if(x==null){done.run();return;}
                 g.gifts.discard(w,x,()->peekOne(w,()->{e.draw(w,1);done.run();}));
             });return;
@@ -111,7 +111,7 @@ final class ShunsuiRules {
         if(is(c,"BLC-4-081")){
             g.blank.hostile(w,c,"Envie 1 personagem de até 5000 BP à Sideline",5000,false,0,()->
                 e.choose(w,"Ative até 1 Katen ou Kyokotsu",matching(p[w].in(ENERGY),x->affinity(x)&&x.type.equals("Site")),true,x->{
-                    if(x!=null)x.rest=false;done.run();
+                    if(x!=null)x.ready(false);done.run();
                 }));return;
         }
         done.run();
@@ -121,8 +121,8 @@ final class ShunsuiRules {
         if(!g.blank.allowed(w,x,z)){done.run();return;}
         Runnable move=()->{p[w].move(x,z);done.run();};
         if(p[w].in(z).size()<4)move.run();
-        else e.choose(w,"Linha cheia · escolha para Remoção",p[w].in(z),false,old->{
-            if(old!=null)p[w].move(old,REMOVAL);move.run();
+        else e.choose(w,"Linha cheia · escolha para Remoção",matching(p[w].in(z),y->!y.tet()),false,old->{
+            if(old==null){done.run();return;}p[w].move(old,REMOVAL);move.run();
         });
     }
     void shinkenEffect(int w,Runnable done){
@@ -138,9 +138,9 @@ final class ShunsuiRules {
         });
     }
     boolean canActivate(int w,Card c){
-        if(g.turn!=w||g.phase!=Phase.MAIN||g.attacker!=null||!field(w).contains(c))return false;
+        if(g.turn!=w||g.phase!=Phase.MAIN||g.attacker!=null||c.character()&&g.blank.silence[w]||!field(w).contains(c))return false;
         if(aizen(c))return c.zone==ENERGY && p[w].in(FRONT).size()<4 &&
-            matching(p[w].in(FRONT),x->x.character()&&!x.rest).size()>=2;
+            matching(p[w].in(FRONT),x->x.character()&&!x.tet()&&!x.rest).size()>=2;
         if(step(c))return c.rest&&!c.usedTurn.contains("nanao")&&g.blank.used.contains(shinken(w));
         if(is(c,"BLC-4-068"))return c.zone==FRONT&&c.rest&&!c.usedTurn.contains("shunsui")&&p[w].ap()>0;
         if(is(c,"BLC-4-076")||is(c,"BLC-4-077"))return c.zone==ENERGY&&!c.rest;
@@ -149,19 +149,19 @@ final class ShunsuiRules {
     void main(int w,Card c,Runnable done){
         if(!canActivate(w,c)){done.run();return;}
         if(aizen(c)){
-            List<Card> pool=matching(p[w].in(FRONT),x->x.character()&&!x.rest);
-            e.choose(w,"Coloque o primeiro personagem em Rest",pool,false,a->{
+            List<Card> pool=matching(p[w].in(FRONT),x->x.character()&&!x.tet()&&!x.rest);
+            e.choose(w,"Coloque o primeiro personagem em Rest",pool,true,a->{
                 if(a==null){done.run();return;}pool.remove(a);
-                e.choose(w,"Coloque o segundo personagem em Rest",pool,false,b->{
-                    if(b!=null){a.rest=true;b.rest=true;p[w].move(c,FRONT);}done.run();
+                e.choose(w,"Coloque o segundo personagem em Rest",pool,true,b->{
+                    if(b!=null&&a!=b&&canActivate(w,c)&&p[w].in(FRONT).containsAll(Arrays.asList(a,b))&&!a.rest&&!b.rest){a.rest=true;b.rest=true;p[w].move(c,FRONT);}done.run();
                 });
             });return;
         }
-        if(step(c)){c.rest=false;c.usedTurn.add("nanao");done.run();return;}
+        if(step(c)){c.ready(false);c.usedTurn.add("nanao");done.run();return;}
         if(is(c,"BLC-4-068")){
-            p[w].pay(1);c.rest=false;c.usedTurn.add("shunsui");
+            p[w].pay(1);c.ready(false);c.usedTurn.add("shunsui");
             e.choose(w,"Coloque até 1 personagem adversário em Rest",
-                matching(p[1-w].in(FRONT),x->x.character()&&!x.rest),true,x->{
+                matching(p[1-w].in(FRONT),x->x.character()&&!x.rest&&g.blank.legal(w,c,x)),true,x->{
                     if(x==null)done.run();else g.blank.target(w,c,x,()->{x.rest=true;done.run();},done);
                 });return;
         }
@@ -176,7 +176,7 @@ final class ShunsuiRules {
         }
         List<Card> cards=field(w);cards.addAll(p[w].in(AP));
         e.choose(w,"Coloque até 1 carta sua em Active",matching(cards,x->x.rest),true,x->{
-            if(x!=null)x.rest=false;
+            if(x!=null)x.ready(false);
             e.choose(w,"Escolha até 1 personagem · +1000 BP",e.characters(w),true,y->{
                 if(y!=null)g.gifts.buff(y,1000);done.run();
             });
@@ -191,10 +191,10 @@ final class ShunsuiRules {
         for(Card x:p[w].in(SIDELINE))if(green(x)&&(x.type.equals("Event")||x.type.equals("Site")))unique.add(x.id);
         if(unique.size()<4)return;
         g.queue.add(w,"Shunsui · ao final do ataque",d->{
-            List<Card> pool=matching(p[w].in(ENERGY),Card::character);
+            List<Card> pool=matching(p[w].in(ENERGY),x->x.character()&&!x.tet());
             e.choose(w,"Troque Shunsui com até 1 personagem da Energy Line",pool,true,x->{
                 if(x!=null&&c.zone==FRONT){
-                    int a=c.slot,b=x.slot;c.zone=ENERGY;c.slot=b;x.zone=FRONT;x.slot=a;
+                    int a=c.slot,b=x.slot;x.usedTurn.remove("fairy:energy");c.zone=ENERGY;c.slot=b;x.zone=FRONT;x.slot=a;
                     p[w].moves.moved(w,c,FRONT,ENERGY,a,b);
                     p[w].moves.moved(w,x,ENERGY,FRONT,b,a);
                 }d.run();

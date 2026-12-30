@@ -48,6 +48,23 @@ final class MatchEffects {
         if(!g.blank.silence[who]&&c.id.equals("official_bleach_103"))
             g.queue.add(who,c.name+" · Ao Atacar",done->{g.gifts.buff(c,1000);done.run();});
     }
+    boolean enqueueChoice(int w,Card c,int key){
+        AbilityBook row=AbilityBook.find(this,w,c,key);
+        if(row==null)return false;
+        g.queue.add(w,row.name,done->{
+            if(AbilityBook.find(this,w,c,key)==null){done.run();return;}
+            if(key>=AbilityBook.GIFT)g.gifts.cast(w,c,done);
+            else if(key==AbilityBook.OWN)ownMain(w,c,done);
+            else g.blank.resolveMain(w,c,row.name,done);
+        });
+        return true;
+    }
+    void discardCost(int w,Card source,Runnable paid,Runnable done){
+        choose(w,"Confirmar descarte · escolha 1 carta",g.blank.costs(w),true,x->{
+            if(x==null||!ownAbility(w,source)||!g.blank.costs(w).contains(x)){done.run();return;}
+            g.gifts.discard(w,x,paid);
+        });
+    }
     void enqueueMain(int who,Card c) {
         g.queue.add(who,c.name+" · Fase Principal",done->main(who,c,done));
     }
@@ -55,6 +72,7 @@ final class MatchEffects {
         return g.gifts.canCast(who,c)||ownAbility(who,c);
     }
     boolean ownAbility(int who,Card c){
+        if(WdrDeck.owns(c.id))return g.wdr.canActivate(who,c);
         if(g.shunsui.green(c))return g.shunsui.canActivate(who,c);
         if(c.blank())return !g.blank.actions(who,c).isEmpty();
         if(g.turn!=who || g.attacker!=null || c.character()&&g.blank.silence[who] || !field(who).contains(c))return false;
@@ -66,7 +84,7 @@ final class MatchEffects {
         switch(c.id) {
             case "official_sao_045":return !c.rest && !c.used;
             case "official_sao_108":return !c.rest && !characters(who).isEmpty();
-            case "official_bleach_053":return !c.used && !g.p[who].in(Zone.HAND).isEmpty();
+            case "official_bleach_053":return !c.used && !g.blank.costs(who).isEmpty();
             case "official_bleach_104":return !c.used && g.p[who].in(Zone.SIDELINE).size()>=4;
             default:return false;
         }
@@ -96,7 +114,7 @@ final class MatchEffects {
                 next.accept(null);return;
             }
             Card best=options.get(0);
-            boolean cheap=title.contains("Remoção") || title.contains("mão na Sideline") ||
+            boolean cheap=title.contains("Confirmar descarte") || title.contains("Remoção") || title.contains("mão na Sideline") ||
                 title.contains("fundo") || title.contains("Devolver personagem à mão") ||
                 title.contains("Trocar personagem da Front");
             for(Card c:options) if(cheap?c.visibleBP()<best.visibleBP():c.visibleBP()>best.visibleBP())best=c;
@@ -118,8 +136,8 @@ final class MatchEffects {
         Player p=g.p[who];while(n-->0){Card c=p.top(Zone.DECK);if(c!=null)p.move(c,Zone.SIDELINE);}
     }
     void discard(int who,int n,Runnable done) {
-        if(n<=0 || g.p[who].in(Zone.HAND).isEmpty()){done.run();return;}
-        choose(who,"Coloque uma carta da mão na Sideline",g.p[who].in(Zone.HAND),false,c->{
+        if(n<=0 || g.blank.costs(who).isEmpty()){done.run();return;}
+        choose(who,"Coloque uma carta da mão na Sideline",g.blank.costs(who),false,c->{
             if(c==null){done.run();return;}g.gifts.discard(who,c,()->discard(who,n-1,done));
         });
     }
@@ -128,7 +146,8 @@ final class MatchEffects {
     }
     void readyAp(int who,int n) {
         if(g.blank.noAp[who])return;
-        for(Card c:g.p[who].in(Zone.AP)) if(c.rest && n-->0)c.rest=false;
+        int available=3-g.p[who].ap();
+        for(Card c:g.p[who].in(Zone.AP))if(c.rest&&available-->0&&n-->0)c.rest=false;
     }
     void peek(int who,int n,boolean bonusDraw,Runnable done) {
         Player p=g.p[who];List<Card> deck=p.in(Zone.DECK);
@@ -159,6 +178,7 @@ final class MatchEffects {
     }
     void play(int who,Card c,boolean raided,Runnable done) {
         if(g.blank.silence[who]&&c.character()&&!c.is("013")){done.run();return;}
+        if(WdrDeck.owns(c.id)){g.wdr.play(who,c,done);return;}
         if(c.blank()){g.blank.play(who,c,done);return;}
         if(g.shunsui.green(c)){g.shunsui.play(who,c,done);return;}
         String id=c.id;
@@ -217,21 +237,21 @@ final class MatchEffects {
             Zone z=c.zone==Zone.FRONT?Zone.ENERGY:Zone.FRONT;
             Runnable move=()->{g.p[who].move(c,z);done.run();};
             if(g.p[who].in(z).size()<4)move.run();
-            else choose(who,"Linha cheia · escolha para Remoção",g.p[who].in(z),false,old->{
-                if(old!=null)g.p[who].move(old,Zone.REMOVAL);move.run();
+            else choose(who,"Linha cheia · escolha para Remoção",g.blank.filter(g.p[who].in(z),x->!x.tet()),false,old->{
+                if(old==null){done.run();return;}g.p[who].move(old,Zone.REMOVAL);move.run();
             });
         });
     }
     void swap(int who,Card source,Runnable done) {
         List<Card> front=g.p[who].in(Zone.FRONT),energy=g.p[who].in(Zone.ENERGY);
-        front.removeIf(x->!x.character() || x==source);energy.removeIf(x->!x.character() || x==source);
+        front.removeIf(x->!x.character() || x==source);energy.removeIf(x->x.tet()||!x.character() || x==source);
         if(front.isEmpty() || energy.isEmpty()){done.run();return;}
         choose(who,"Trocar personagem da Front (opcional)",front,true,a->{
             if(a==null){done.run();return;}
             choose(who,"Escolha o personagem da Energy",energy,false,b->{
                 if(b!=null) {
                     Player p=g.p[who];int as=p.slotOf(a),bs=p.slotOf(b);
-                    Zone az=a.zone,bz=b.zone;a.zone=bz;b.zone=az;a.slot=bs;b.slot=as;g.onLineMoved.accept(who,a);g.onLineMoved.accept(who,b);
+                    Zone az=a.zone,bz=b.zone;b.usedTurn.remove("fairy:energy");a.zone=bz;b.zone=az;a.slot=bs;b.slot=as;g.onLineMoved.accept(who,a);g.onLineMoved.accept(who,b);
                 }
                 done.run();
             });
@@ -272,7 +292,7 @@ final class MatchEffects {
         Player p=g.p[who];List<Card> deck=p.in(Zone.DECK),top=new ArrayList<>();
         for(int i=deck.size()-1;i>=0 && top.size()<5;i--)top.add(deck.get(i));
         List<Card> valid=new ArrayList<>(top);
-        valid.removeIf(c->!c.character() || c.raid() || !ui.noAffinity(c));
+        valid.removeIf(c->c.tet()||!c.character() || c.raid() || !ui.noAffinity(c));
         choose(who,"Escolha um personagem válido entre as cinco cartas",valid,true,c->{
             if(c!=null)p.move(c,Zone.HAND);
             List<Card> remaining=new ArrayList<>(top);remaining.remove(c);
@@ -288,16 +308,18 @@ final class MatchEffects {
         });
     }
     void main(int who,Card c,Runnable done) {
-        if(!c.blank()&&g.gifts.canCast(who,c)){
+        if(g.gifts.canCast(who,c)){
+            if(bot(who)&&g.gifts.world(who)&&g.gifts.rank(c)==6){g.gifts.cast(who,c,done);return;}
             if(ownAbility(who,c))g.blank.opt(who,"Escolha a habilidade de "+c.name,i->{
-                if(i==0)ownMain(who,c,done);else g.gifts.cast(who,done);
-            },"Efeito do personagem","Arquivo Proibido");
-            else g.gifts.cast(who,done);
+                if(i==0)ownMain(who,c,done);else g.gifts.cast(who,c,done);
+            },"Efeito do personagem",g.gifts.giftName(who,g.gifts.rank(c)));
+            else g.gifts.cast(who,c,done);
             return;
         }
         ownMain(who,c,done);
     }
     void ownMain(int who,Card c,Runnable done){
+        if(WdrDeck.owns(c.id)){g.wdr.main(who,c,done);return;}
         if(c.blank()){g.blank.main(who,c,done);return;}
         if(g.shunsui.green(c)){g.shunsui.main(who,c,done);return;}
         if(c.id.equals("official_sao_104") && canActivate(who,c)){
@@ -312,8 +334,8 @@ final class MatchEffects {
             c.rest=true;buff(who,1000,done);return;
         }
         if(c.id.equals("official_bleach_053") && !c.used) {
-            if(g.p[who].in(Zone.HAND).isEmpty()){done.run();return;}
-            discard(who,1,()->{c.used=true;buff(who,500,done);});return;
+            if(g.blank.costs(who).isEmpty()){done.run();return;}
+            discardCost(who,c,()->{c.used=true;buff(who,500,done);},done);return;
         }
         if(c.id.equals("official_bleach_104") && !c.used) {
             if(g.p[who].in(Zone.SIDELINE).size()<4){done.run();return;}
@@ -323,6 +345,7 @@ final class MatchEffects {
         done.run();
     }
     void trigger(int who,Card c,Runnable done) {
+        if(WdrDeck.owns(c.id)&&c.trigger.equals("[Color]")){g.wdr.rest(who,c,Integer.MAX_VALUE,2,done);return;}
         if(g.shunsui.green(c)&&c.trigger.startsWith("[COLOR]")){g.shunsui.color(who,c,done);return;}
         if(c.tet()&&c.zone==Zone.REVEAL){g.intervene(g.p[who],c);done.run();return;}
         if(c.is("013")){g.blank.give(who,1-who,c);done.run();return;}
@@ -344,7 +367,7 @@ final class MatchEffects {
         }
         else if(t.startsWith("[DRAW]")) {draw(who,1);done.run();}
         else if(t.startsWith("[ACTIVE]")) {
-            choose(who,"Ative um personagem",characters(who),false,x->{if(x!=null){x.rest=false;g.gifts.buff(x,3000);}done.run();});
+            choose(who,"Ative um personagem",characters(who),false,x->{if(x!=null){x.ready(false);g.gifts.buff(x,3000);}done.run();});
         } else if(t.startsWith("[SPECIAL]")) {
             g.blank.hostile(who,c,"Envie personagem adversário à Sideline",Integer.MAX_VALUE,false,0,done);
         } else if(t.startsWith("[COLOR]")) {

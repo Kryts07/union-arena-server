@@ -13,6 +13,7 @@ public final class DuelSession {
     // The animation journal contains no authority. Resolve all costs before publishing a revision.
     static final class Flight {
         int owner,dest,a,b,uid,kind,revision;
+        int sourceCell=-1,targetCell=-1;
         Zone from,to; String art;
         Card ref;boolean revealed;
         static boolean open(Zone z){return Player.line(z)||z==SIDELINE||z==REVEAL||z==REMOVAL;}
@@ -33,6 +34,7 @@ public final class DuelSession {
     void record(int owner,Card c,Zone from,Zone to,int a,int b,int kind){
         if(from==null||from==AP||to==AP||from==DECK&&to==DECK)return;
         Flight t=new Flight();t.owner=owner;t.dest=c.receivingSeat>=0?c.receivingSeat:c.controller.owner;
+        t.sourceCell=engine.game.worlds[owner].cell(from,a);
         t.from=from;t.to=to;t.a=a;t.b=b;t.kind=kind;t.ref=c;t.uid=c.uid;t.art=c.art();t.revision=revision+1;t.revealed=revealed.remove(c);
         if(to==HAND||to==LIFE)t.b=engine.game.p[t.dest].in(to).indexOf(c);
         staged.add(t);
@@ -52,11 +54,12 @@ public final class DuelSession {
     public int revision(){return revision;}
     public boolean ended(){return engine.game.winner>=0;}
     public synchronized void accept(int who,int rev,String kind,int... args){
-        for(Player player:engine.game.p)player.repair();
         if(revision!=rev||who<0||who>1)throw new IllegalArgumentException("Revisão");
+        for(Player player:engine.game.p)player.repair();
         int min=0,max=0;
         switch(kind){
-            case "PICK":case "EFFECT":case "ATTACK":min=max=1;break;
+            case "EFFECT":min=1;max=2;break;
+            case "PICK":case "ATTACK":min=max=1;break;
             case "RAID":case "DOUBLE":min=max=2;break;
             case "PLAY":min=2;max=4;break;
             case "MOVE":min=1;max=3;break;
@@ -77,7 +80,9 @@ public final class DuelSession {
         engine.apply(who,kind,args);
         for(Flight t:staged){
             if(t.to==HAND&&t.b<0)t.b=engine.game.p[t.dest].in(HAND).indexOf(t.ref);
+            if(t.to==LIFE&&t.ref.zone==LIFE)t.b=engine.game.p[t.dest].in(LIFE).indexOf(t.ref);
             if(t.kind==0&&Player.line(t.to)&&t.ref.zone==t.to)t.b=t.ref.slot;
+            t.targetCell=engine.game.worlds[t.dest].cell(t.to,t.b);
             t.ref=null;
         }
         history.removeIf(t->t.revision<=revision-5);
@@ -90,9 +95,9 @@ public final class DuelSession {
         out.writeInt(c.elf?c.illusion:-1);out.writeInt(c.elf&&c.controller.owner!=viewer?0:c.bonus);out.writeInt(c.attacksLeft);out.writeInt(c.form);out.writeInt(c.interest);
         out.writeInt(c.rank);out.writeInt(c.expires);out.writeInt(c.loyal);out.writeInt(c.guard);
         out.writeInt(c.pieces0);out.writeInt(c.pieces1);out.writeInt(engine.game.turn==viewer?c.mission:-1);
-        int f=0;for(boolean value:new boolean[]{c.rest,c.offer,c.weak,c.strike,false,c.doubleRaid,c.extraGen,c.conditional,c.used,c.noHighBlock,c.impact,c.doubleReactivated,c.doubleUsed,c.moved})
+        int f=0;for(boolean value:new boolean[]{c.rest,c.offer,c.weak,c.strike,c.chEx,c.doubleRaid,c.extraGen,c.conditional,c.used,c.noHighBlock,c.impact,c.doubleReactivated,c.doubleUsed,c.moved})
             f=(f<<1)|(value?1:0);
-        out.writeInt(f);out.writeInt(c.usedTurn.size());for(String s:c.usedTurn)out.writeUTF(s);
+        out.writeInt(f|(c.colorLock?16384:0)|(c.jail?32768:0)|(c.firstStack<<16));out.writeInt(c.usedTurn.size());for(String s:c.usedTurn)out.writeUTF(s);
         out.writeInt(c.under.size());for(Card u:c.under)writeCard(out,u,viewer);
     }
     private static Card readCard(DataInputStream in,OnlineEngine r,Player p)throws IOException{
@@ -102,8 +107,9 @@ public final class DuelSession {
         c.rank=in.readInt();c.expires=in.readInt();c.loyal=in.readInt();c.guard=in.readInt();
         c.pieces0=in.readInt();c.pieces1=in.readInt();c.mission=in.readInt();
         int f=in.readInt();
+        c.colorLock=(f&16384)!=0;c.jail=(f&32768)!=0;c.firstStack=f>>>16;
         c.rest=(f&8192)!=0;c.offer=(f&4096)!=0;c.weak=(f&2048)!=0;c.strike=(f&1024)!=0;
-        c.chain=(f&512)!=0;c.doubleRaid=(f&256)!=0;c.extraGen=(f&128)!=0;c.conditional=(f&64)!=0;
+        c.chEx=(f&512)!=0;c.doubleRaid=(f&256)!=0;c.extraGen=(f&128)!=0;c.conditional=(f&64)!=0;
         c.used=(f&32)!=0;c.noHighBlock=(f&16)!=0;c.impact=(f&8)!=0;c.doubleReactivated=(f&4)!=0;
         c.doubleUsed=(f&2)!=0;c.moved=(f&1)!=0;
         for(int k=in.readInt();k>0;k--)c.usedTurn.add(in.readUTF());
@@ -115,7 +121,10 @@ public final class DuelSession {
             OnlineEngine r=engine;MatchRules g=r.game;BlankRules b=g.blank;
             for(Player player:g.p)player.repair();
             ByteArrayOutputStream raw=new ByteArrayOutputStream();DataOutputStream out=new DataOutputStream(raw);
-            out.writeInt(revision);out.writeUTF(action);out.writeInt(actor);out.writeInt(last);out.writeInt(block);out.writeBoolean(block>=0&&win);
+            // Pending payment or a base selection can still be cancelled. A hand ID
+            // also identifies the card in the original list, even without the art.
+            boolean pendingHand=last>=0&&actor!=viewer&&r.card(last).zone==HAND;
+            out.writeInt(revision);out.writeUTF(pendingHand?"":action);out.writeInt(actor);out.writeInt(pendingHand?-1:last);out.writeInt(block);out.writeBoolean(block>=0&&win);
             out.writeInt(g.turn);out.writeInt(g.firstPlayer);out.writeInt(g.winner);out.writeByte(g.phase.ordinal());
             out.writeBoolean(g.turnDrawn);out.writeInt(r.id(g.attacker));out.writeInt(r.cards.size());
             for(Player a:g.p){
@@ -153,8 +162,20 @@ public final class DuelSession {
                 ExeedLaw.Marker mark=g.gifts.marks[a.owner];out.writeBoolean(mark!=null);
                 if(mark!=null){out.writeByte(mark.zone.ordinal());out.writeInt(mark.slot);out.writeInt(mark.race);}
             }
-            List<Card> bottom=g.p[viewer].in(DECK);
-            out.writeUTF(g.gifts.has(viewer,FRONT,13)&&!bottom.isEmpty()?bottom.get(0).id:"");
+            // Antigos leitores esperavam um oráculo. Não revelar mais o fundo.
+            out.writeUTF("");
+            for(ExeedLaw.State state:g.gifts.sides)state.write(out);
+            for(ExeedLaw.Marker m:g.gifts.marks)if(m!=null){out.writeInt(m.until);out.writeBoolean(m.reactive);}
+            // A autoridade conserva todos os vínculos. Cada cliente só recebe os seus.
+            int visible=0;for(BlankRules.Bond bond:b.bonds)if(bond.owner==viewer)visible++;
+            out.writeInt(visible);
+            for(BlankRules.Bond bond:b.bonds)if(bond.owner==viewer){
+                out.writeInt(bond.owner);out.writeInt(r.id(bond.a));out.writeInt(r.id(bond.b));
+            }
+            for(BlankRules.Memory m:b.memory)if(m!=null)out.writeInt(m.sealedAt);
+            // Public cells only. No sealed card ID, deck seed or private choice.
+            for(WorldMap map:g.worlds)map.write(out);
+            for(Flight t:history){out.writeByte(t.sourceCell);out.writeByte(t.targetCell);}
             out.flush();return Base64.getEncoder().encodeToString(raw.toByteArray());
         }catch(IOException ex){throw new IllegalStateException(ex);}
     }
@@ -205,9 +226,25 @@ public final class DuelSession {
                 if(in.available()>0){
                     for(Player a:g.p){
                         a.ngnl=in.readBoolean();
-                        if(in.readBoolean())g.gifts.marks[a.owner]=new ExeedLaw.Marker(Zone.values()[in.readUnsignedByte()],in.readInt(),in.readInt());
+                        if(in.readBoolean())g.gifts.marks[a.owner]=new ExeedLaw.Marker(Zone.values()[in.readUnsignedByte()],in.readInt(),in.readInt(),a.turns+1,false);
                     }
-                    g.gifts.oracle[viewer]=in.readUTF();
+                    in.readUTF();
+                    if(in.available()>0){
+                        for(ExeedLaw.State state:g.gifts.sides)state.read(in);
+                        for(int i=0;i<2;i++){
+                            ExeedLaw.Marker m=g.gifts.marks[i];
+                            if(m!=null)g.gifts.marks[i]=new ExeedLaw.Marker(m.zone,m.slot,m.race,in.readInt(),in.readBoolean());
+                        }
+                        for(int k=in.readInt();k>0;k--){
+                            int owner=in.readInt();b.bonds.add(new BlankRules.Bond(r.card(in.readInt()),r.card(in.readInt()),owner));
+                        }
+                        if(in.available()>0)for(BlankRules.Memory m:b.memory)if(m!=null)m.sealedAt=in.readInt();
+                        if(in.available()>0){
+                            for(WorldMap map:g.worlds)map.read(in);
+                            for(Flight t:flights){t.sourceCell=in.readByte();t.targetCell=in.readByte();}
+                        }
+                        b.mark();
+                    }
                 }
             }
         }
